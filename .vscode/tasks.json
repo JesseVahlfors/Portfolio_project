@@ -34,13 +34,11 @@
       },
       {
         "label": "Run Tests",
-        "type": "shell",
-        "command": "python",
-        "args": ["manage.py", "test"],
+        "type": "process",
+        "command": "${command:python.interpreterPath}",
+        "args": ["-m", "pytest"],
         "options": {
-          "env": {
-            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
-          }
+          "cwd": "${workspaceFolder}"
         },
         "problemMatcher": [],
         "group": "test",

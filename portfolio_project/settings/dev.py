@@ -2,14 +2,14 @@
 
 from .base import *
 import os
+import shutil
 
 # Development flags
 DEBUG = env.bool("DEBUG", default=False)
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 
-# Local database: prefer .env Postgres settings, fall back to SQLite for
-# local development and test discovery when DATABASE_* is not provided.
+# Development and pytest use PostgreSQL. TEST_DATABASE_NAME selects the test database.
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -58,9 +58,8 @@ EMAIL_TIMEOUT = 30
 CONTACT_TO_EMAIL = env("CONTACT_TO_EMAIL", default="test@example.com")
 ADMINS = [("Admin", CONTACT_TO_EMAIL)]
 
-# Tailwind NPM path for Windows dev machines
-if DEBUG:
-    NPM_BIN_PATH = r"C:\Program Files\nodejs\npm.cmd"
+# Let developers override the npm executable when their setup requires it.
+NPM_BIN_PATH = env("NPM_BIN_PATH", default=shutil.which("npm") or "npm")
 
 # Development logging (less verbose to console + file)
 import logging
