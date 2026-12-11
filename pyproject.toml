@@ -1,0 +1,11 @@
+[tool.ruff]
+target-version = "py313"
+
+[tool.ruff.lint]
+# Start with syntax, invalid constructs, and undefined-name errors.
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.coverage.run]
+branch = true
+source = ["compression_demo", "home", "json_parser", "portfolio_project", "theme"]
+omit = ["*/migrations/*", "*/tests.py", "*/tests/*", "*/test_*.py"]
