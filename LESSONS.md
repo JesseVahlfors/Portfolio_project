@@ -36,6 +36,7 @@ lesson. The safeguard column describes the Portfolio adaptation.
 | P-04 | Repository files alone cannot establish the running release and runtime versions. | Require an owner baseline check before runtime or deployment configuration changes (Template). | [Issue #1](https://github.com/JesseVahlfors/Portfolio_project/issues/1) records owner completion of the baseline check. |
 | P-05 | A profile save can remove the previous image before the database update is durable. | Back up the current image before changes and verify a safer replacement flow with regression tests (Prose, Design, and CI). | Pending replacement regression evidence. |
 | P-06 | Separate planning and implementation records can drift when both carry task status. | Give each record a single purpose and trace which sources informed substantial work (Design and Prose). | Pending evidence across tasks. |
+| P-07 | One-off workflow runs outside a task branch do not keep verification repeatable. | Run the stack checks and workflow regressions from the versioned [GitHub Actions workflow](.github/workflows/checks.yml). | Hosted evidence is recorded in the PR for [M0-T07](https://github.com/JesseVahlfors/Portfolio_project/issues/8). |
 
 At milestone close, review recurring findings and update the register with
 verified safeguards. Propose reusable improvements to `project-template`
