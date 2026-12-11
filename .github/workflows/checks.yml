@@ -4,26 +4,126 @@ on:
   pull_request:
     branches: [master]
     types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [master]
 
 permissions: {}
 
 jobs:
   pr-format:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
     steps:
-      - name: Validate task title and closing reference
-        shell: pwsh
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+      - name: Validate task title and closing target
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
-          if ($env:PR_TITLE -cnotmatch '^M[0-9]+-T[0-9]{2,}[a-z]?: \S') {
-            Write-Error "Start the PR title with its milestone task ID, e.g. 'M0-T08a: Bootstrap repository governance'."
-            exit 1
-          }
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m scripts.ci.pr_format
 
-          $body = $env:PR_BODY -replace '(?s)<!--.*?(?:-->|\z)', ''
-          if ($body -notmatch '(?m)^Closes[ \t]+#[1-9][0-9]*[ \t]*\r?$') {
-            Write-Error "Put 'Closes #N' on its own line with the number of the task issue."
-            exit 1
-          }
+  django-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      DJANGO_SETTINGS_MODULE: portfolio_project.settings.test
+    services:
+      postgres:
+        image: postgres:16.16
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: portfolio_ci
+          POSTGRES_PASSWORD: portfolio-ci-only
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U portfolio_ci -d postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+      - name: Install pinned Python dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Provision the isolated PostgreSQL test role and database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$POSTGRES_CONTAINER" psql --username portfolio_ci --dbname postgres --set ON_ERROR_STOP=1 \
+            < docker/postgres/init-test.sql
+          docker exec "$POSTGRES_CONTAINER" psql --username portfolio_ci --dbname postgres \
+            --command 'SHOW server_version;'
+      - name: Check Django configuration and migration drift
+        run: |
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+      - name: Run isolated tests with coverage
+        run: python -m pytest --cov --cov-report=term-missing -o verbosity_subtests=1
+
+  static-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Verify clean build inputs
+        run: |
+          test ! -e .env
+          test ! -e theme/static_src/node_modules
+          test ! -e theme/static/css/dist
+          test ! -e staticfiles
+      - name: Install pinned build dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          npm ci --include=dev --prefix theme/static_src
+      - name: Build Tailwind and collect static files
+        run: |
+          npm run build --prefix theme/static_src
+          python manage.py collectstatic --noinput --settings=portfolio_project.settings.static_build
+      - name: Verify outputs, production settings, and storage parity
+        run: python -m scripts.ci.verify_static_build
+
+  lint-and-docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+      - name: Install pinned Python dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run Ruff
+        run: ruff check
+      - name: Run workflow regression cases
+        run: python -m unittest discover -s scripts/ci -p '*_tests.py' -v
+      - name: Check documentation for placeholders
+        run: python -m scripts.ci.check_docs

@@ -202,6 +202,28 @@ Ruff checks syntax, invalid Python constructs, and undefined names.
 The isolated suite exercises profile uploads with local storage. Live Backblaze
 B2 verification is a separate activity.
 
+### GitHub Actions
+
+The `checks` workflow runs `django-postgres`, `static-build`, and `lint-and-docs`
+on pull requests into `master` and pushes to `master`. The `pr-format` job runs
+only on pull requests into `master`. It checks that the single standalone
+`Closes #N` line points to an open task with the same task ID. Mention related
+issues by number without additional closing keywords.
+
+Run the workflow regression cases and the documentation check locally from
+the repository root.
+
+```sh
+python -m unittest discover -s scripts/ci -p '*_tests.py' -v
+python -m scripts.ci.check_docs
+```
+
+The documentation check scans prose in this README, the deployment checklist,
+and Markdown under `docs/` for unfilled tokens such as `{{PROJECT_NAME}}`. Keep
+template syntax and placeholder examples in Markdown code spans or blocks.
+See [clean static asset build](docs/static-build.md) for the static and
+production settings checks.
+
 ## Usage
 
 This portfolio website will automatically display your projects in a grid layout, showcasing each project with basic descriptions. You can add or modify your projects through Django’s admin panel after setting up the database.
