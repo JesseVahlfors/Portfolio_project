@@ -1,0 +1,183 @@
+"""Exercise settings in fresh processes before pytest-django can mask them."""
+
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PRODUCTION_LIKE_ENV = {
+    "DJANGO_SETTINGS_MODULE": "portfolio_project.settings.prod",
+    "DATABASE_URL": "postgresql://prod_user:fake@db.example.invalid/prod",
+    "DATABASE_HOST": "db.example.invalid",
+    "DATABASE_PORT": "5432",
+    "DATABASE_NAME": "prod",
+    "DATABASE_USER": "prod_user",
+    "DATABASE_PASSWORD": "fake-prod-password",
+    "TEST_DATABASE_NAME": "prod",
+    "TEST_DATABASE_USER": "prod_user",
+    "TEST_DATABASE_PASSWORD": "fake-prod-password",
+    "DEFAULT_FILE_STORAGE": "storages.backends.s3boto3.S3Boto3Storage",
+    "B2_APPLICATION_KEY_ID": "fake-access-key",
+    "B2_APPLICATION_KEY": "fake-secret-key",
+    "B2_BUCKET_NAME": "fake-production-bucket",
+    "AWS_ENDPOINT_URL": "https://s3.example.invalid",
+    "MEDIA_ROOT": "live-media",
+    "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+    "EMAIL_HOST": "smtp.example.invalid",
+    "EMAIL_HOST_USER": "owner@example.invalid",
+    "EMAIL_HOST_PASSWORD": "fake-smtp-password",
+    "CONTACT_TO_EMAIL": "owner@example.invalid",
+    "DEFAULT_FROM_EMAIL": "owner@example.invalid",
+    "RECAPTCHA_SITE_KEY": "fake-prod-site-key",
+    "RECAPTCHA_SECRET_KEY": "fake-prod-secret-key",
+    "SECRET_KEY": "fake-prod-django-key",
+}
+
+
+def run_child(*args, **overrides):
+    excluded = {"DJANGO_SETTINGS_MODULE", "PYTEST_ADDOPTS", "PYTEST_PLUGINS"}
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name.upper() not in excluded
+        and not name.upper().startswith(("PG", "TEST_DATABASE_"))
+    }
+    env.update(PRODUCTION_LIKE_ENV)
+    env.update(overrides)
+    return subprocess.run(
+        [sys.executable, *args],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def test_test_settings_keep_database_media_mail_and_recaptcha_local():
+    result = run_child(
+        "-c",
+        textwrap.dedent(
+            r"""
+            import os
+            from pathlib import Path
+            import sys
+            from unittest.mock import patch
+
+            import django
+            from django.core import mail
+            from django.core.files.base import ContentFile
+            from django.core.files.storage import FileSystemStorage, default_storage
+            from django.db import connection
+            from django.test import RequestFactory
+
+            os.environ["DJANGO_SETTINGS_MODULE"] = "portfolio_project.settings.test"
+            forbidden = AssertionError("Unexpected external access")
+            with (
+                patch("environ.Env.read_env", side_effect=forbidden),
+                patch("socket.getaddrinfo", side_effect=forbidden),
+                patch("socket.socket.connect", side_effect=forbidden),
+                patch("psycopg2.connect", side_effect=forbidden),
+            ):
+                django.setup()
+                from django.conf import settings
+                from home.views import contact
+
+                db = connection.get_connection_params()
+                assert db["host"] == db["hostaddr"] == "127.0.0.1"
+                assert db["port"] == "55432"
+                assert db["dbname"] == db["user"] == "portfolio_test"
+                assert db["password"] == "portfolio-test-only"
+                assert connection.settings_dict["TEST"]["NAME"] == "test_portfolio_test"
+
+                assert isinstance(default_storage, FileSystemStorage)
+                name = default_storage.save("probe.txt", ContentFile(b"isolated media"))
+                stored_path = Path(default_storage.path(name))
+                assert stored_path.parent == Path(settings.MEDIA_ROOT)
+                assert settings.MEDIA_ROOT != os.environ["MEDIA_ROOT"]
+                assert stored_path.read_bytes() == b"isolated media"
+
+                assert settings.CONTACT_TO_EMAIL == "contact@example.invalid"
+                assert settings.DEFAULT_FROM_EMAIL == "portfolio@example.invalid"
+                mail.send_mail("Probe", "Isolated email", None, [settings.CONTACT_TO_EMAIL])
+                assert len(mail.outbox) == 1
+                assert mail.outbox[0].to == ["contact@example.invalid"]
+                assert mail.outbox[0].from_email == "portfolio@example.invalid"
+
+                assert settings.SECRET_KEY != os.environ["SECRET_KEY"]
+                assert settings.RECAPTCHA_PUBLIC_KEY == settings.RECAPTCHA_PRIVATE_KEY == ""
+                with patch("home.views.requests.post", side_effect=forbidden):
+                    response = contact(RequestFactory().post(
+                        "/contact/", {"g-recaptcha-response": "ignored-token"}
+                    ))
+                assert response.status_code == 502
+                assert "portfolio_project.settings.prod" not in sys.modules
+                assert "portfolio_project.settings.base" not in sys.modules
+                print(settings.MEDIA_ROOT)
+            """
+        ),
+    )
+    assert result.returncode == 0, result.stderr
+    assert not Path(result.stdout.strip()).exists(), "Test media must be removed at exit"
+
+
+@pytest.mark.parametrize(
+    ("variable", "value", "message"),
+    [
+        ("TEST_DATABASE_HOST", "", "TEST_DATABASE_HOST must be"),
+        ("TEST_DATABASE_HOST", "db.example.invalid", "TEST_DATABASE_HOST must be"),
+        ("TEST_DATABASE_HOST", "127.0.0.1,db.example.invalid", "TEST_DATABASE_HOST must be"),
+        ("TEST_DATABASE_HOST", "/var/run/postgresql", "TEST_DATABASE_HOST must be"),
+        ("TEST_DATABASE_PORT", "", "TEST_DATABASE_PORT must be"),
+        ("TEST_DATABASE_PORT", "65536", "TEST_DATABASE_PORT must be"),
+        ("TEST_DATABASE_PORT", "5432,5433", "TEST_DATABASE_PORT must be"),
+        ("PGHOSTADDR", "192.0.2.1", "Unset inherited PG* variables"),
+        ("PGSERVICE", "fake-production-service", "Unset inherited PG* variables"),
+        ("PGSERVICEFILE", "fake-production-service.conf", "Unset inherited PG* variables"),
+    ],
+)
+def test_unsafe_database_settings_abort_before_django_setup(variable, value, message):
+    result = run_child(
+        "-c",
+        "from portfolio_project.settings import test",
+        **{variable: value},
+    )
+    assert result.returncode != 0
+    assert f"ImproperlyConfigured: {message}" in result.stderr
+    if value:
+        assert value not in result.stderr
+
+
+def test_pytest_ignores_inherited_production_settings_module():
+    result = run_child("-m", "pytest", "--collect-only", "home/tests.py")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "settings: portfolio_project.settings.test" in result.stdout
+    assert "test_profile_upload_is_saved_and_readable" in result.stdout
+
+
+@pytest.mark.parametrize("from_environment", [False, True])
+def test_pytest_rejects_production_settings_override(from_environment):
+    override = "--ds=portfolio_project.settings.prod"
+    if from_environment:
+        result = run_child("-m", "pytest", "--collect-only", PYTEST_ADDOPTS=override)
+    else:
+        result = run_child("-m", "pytest", "--collect-only", override)
+    assert result.returncode == 4, result.stdout + result.stderr
+    assert "Portfolio pytest requires portfolio_project.settings.test." in result.stderr
+
+
+def test_manage_test_selects_isolated_settings_with_inherited_production_module():
+    result = run_child("manage.py", "test", "--noinput", TEST_DATABASE_HOST="db.example.invalid")
+    assert result.returncode != 0
+    assert "ImproperlyConfigured: TEST_DATABASE_HOST must be" in result.stderr
+
+
+def test_manage_test_rejects_production_settings_override():
+    result = run_child("manage.py", "test", "--settings", "portfolio_project.settings.prod")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Portfolio tests require portfolio_project.settings.test." in result.stderr

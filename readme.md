@@ -100,7 +100,7 @@ I chose to work on this project because I needed a platform to showcase my work 
    python manage.py tailwind install
    ```
 
-6. Set up the database:
+6. See [Local PostgreSQL and tests](#local-postgresql-and-tests), then run:
 
    ```bash
    python manage.py migrate
@@ -119,6 +119,68 @@ I chose to work on this project because I needed a platform to showcase my work 
    ```
 
 9. Visit `http://127.0.0.1:8000/` in your browser to view the portfolio.
+
+## Local PostgreSQL and tests
+
+Use either PostgreSQL setup below with a copy of `.env.example` as `.env`.
+Use a local or disposable PostgreSQL instance for this workflow.
+
+### Docker Compose (PostgreSQL 16)
+
+```bash
+docker compose up -d --wait
+python manage.py migrate
+python -m pytest
+```
+
+The development settings in `.env.example` match the Compose service. It listens
+on `127.0.0.1:55432` on the host. On first startup, PostgreSQL initializes the
+persistent volume and creates a separate test role and database.
+Use `docker compose down` to stop it while retaining local data.
+
+### Native PostgreSQL
+
+On a local PostgreSQL server, create a development login and database as a
+local PostgreSQL administrator. For example, run the following in `psql`:
+
+```sql
+CREATE ROLE portfolio_dev LOGIN PASSWORD 'portfolio-dev-only';
+CREATE DATABASE portfolio_dev OWNER portfolio_dev;
+```
+
+Connect as the local administrator to `postgres` and run
+`\i docker/postgres/init-test.sql` in `psql` from the repository root to
+provision the separate test role and database. Provision them once per
+instance. In `.env`, set the development `DATABASE_*` values for your native
+installation, typically with `DATABASE_PORT=5432`. Then run
+`python manage.py migrate`.
+
+Set the test port in the shell before running pytest. Use the actual port
+if it differs from 5432:
+
+```bash
+TEST_DATABASE_PORT=5432 python -m pytest
+```
+
+```powershell
+$env:TEST_DATABASE_PORT = "5432"
+python -m pytest
+```
+
+### Test isolation
+
+Both pytest and `python manage.py test` require `portfolio_project.settings.test`. Local and CI runners use a disposable
+PostgreSQL instance with the test role and database from the SQL script.
+Django uses the role's `CREATEDB` privilege to create and drop
+`test_portfolio_test`. Reserve those names for this workflow.
+
+The test settings accept `TEST_DATABASE_HOST` (`127.0.0.1` or `::1`) and
+`TEST_DATABASE_PORT` from the process environment. They default to
+`127.0.0.1:55432` and fail at startup on invalid values or inherited
+`PG*` variables, which libpq can use to redirect connections. Clear those
+variables from the test shell. Tests keep media in a temporary directory,
+send email to Django's in-memory outbox, and disable external reCAPTCHA
+verification. Tests that exercise reCAPTCHA responses use mocks.
 
 ## Usage
 

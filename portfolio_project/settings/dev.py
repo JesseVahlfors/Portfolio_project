@@ -9,7 +9,7 @@ DEBUG = env.bool("DEBUG", default=False)
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 
-# Development and pytest use PostgreSQL. TEST_DATABASE_NAME selects the test database.
+# Development PostgreSQL connection.
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -18,11 +18,6 @@ DATABASES = {
         "PASSWORD": env("DATABASE_PASSWORD"),
         "HOST": env("DATABASE_HOST"),
         "PORT": env("DATABASE_PORT"),
-        "TEST": {
-            "NAME": env("TEST_DATABASE_NAME"),
-            "USER": env("DATABASE_USER"),
-            "PASSWORD": env("DATABASE_PASSWORD"),
-        },
     }
 }
 
