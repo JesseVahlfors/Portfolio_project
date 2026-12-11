@@ -1,0 +1,29 @@
+name: checks
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  pr-format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate task title and closing reference
+        shell: pwsh
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if ($env:PR_TITLE -cnotmatch '^M[0-9]+-T[0-9]{2,}[a-z]?: \S') {
+            Write-Error "Start the PR title with its milestone task ID, e.g. 'M0-T08a: Bootstrap repository governance'."
+            exit 1
+          }
+
+          $body = $env:PR_BODY -replace '(?s)<!--.*?(?:-->|\z)', ''
+          if ($body -notmatch '(?m)^Closes[ \t]+#[1-9][0-9]*[ \t]*\r?$') {
+            Write-Error "Put 'Closes #N' on its own line with the number of the task issue."
+            exit 1
+          }
