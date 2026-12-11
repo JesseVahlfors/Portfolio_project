@@ -77,10 +77,11 @@ def contact(request):
             request, "home/partials/contact_form.html", context_base, status=400
         )
 
-    # Verify with Google
     try:
+        if not settings.RECAPTCHA_VERIFY_URL:
+            raise requests.RequestException("reCAPTCHA verification is disabled.")
         verify = requests.post(
-            "https://www.google.com/recaptcha/api/siteverify",
+            settings.RECAPTCHA_VERIFY_URL,
             data={
                 "secret": settings.RECAPTCHA_PRIVATE_KEY,
                 "response": token,

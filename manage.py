@@ -5,7 +5,10 @@ import sys
 
 def main():
     """Run administrative tasks."""
-    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'portfolio_project.settings.dev')
+    if sys.argv[1:2] == ["test"]:
+        os.environ["DJANGO_SETTINGS_MODULE"] = "portfolio_project.settings.test"
+    else:
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "portfolio_project.settings.dev")
     try:
         from django.core.management import execute_from_command_line
     except ImportError as exc:

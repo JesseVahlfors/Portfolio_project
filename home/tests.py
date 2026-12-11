@@ -1,12 +1,7 @@
-import os
-import unittest
 from io import BytesIO
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import boto3
-import environ
-from botocore.exceptions import NoCredentialsError
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -16,12 +11,6 @@ from django.urls import reverse
 from PIL import Image
 
 from .models import Profile, Project
-
-env = environ.Env()
-environ.Env.read_env()
-
-env = environ.Env()
-environ.Env.read_env()
 
 
 class BaseTestWithTempMedia(TestCase):
@@ -357,6 +346,7 @@ class ProjectModelTests(BaseTestWithTempMedia):
 # ContactForm
 
 
+@override_settings(RECAPTCHA_VERIFY_URL="https://recaptcha.example.invalid/verify")
 class ContactFormTests(BaseTestWithTempMedia):
     @override_settings(
         DEFAULT_FROM_EMAIL="portfolio@test.com",
@@ -465,79 +455,20 @@ class ContactFormTests(BaseTestWithTempMedia):
         )
 
 
-# Cloud storage tests
-@unittest.skipIf(
-    "storages.backends.s3boto3" not in str(os.getenv("DEFAULT_FILE_STORAGE", "")),
-    "S3 storage not configured",
-)
-class CloudStorageTests(BaseTestWithTempMedia):
-    @override_settings(
-        DEFAULT_FILE_STORAGE="storages.backends.s3boto3.S3Boto3Storage",
-        AWS_ACCESS_KEY_ID=os.getenv("B2_APPLICATION_KEY_ID"),
-        AWS_SECRET_ACCESS_KEY=os.getenv("B2_APPLICATION_KEY"),
-        AWS_STORAGE_BUCKET_NAME=os.getenv("B2_BUCKET_NAME"),
-        AWS_REQUEST_CHECKSUM_CALCULATION=os.getenv(
-            "AWS_REQUEST_CHECKSUM_CALCULATION", "WHEN_REQUIRED"
-        ),
-        AWS_RESPONSE_CHECKSUM_VALIDATION=os.getenv(
-            "AWS_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED"
-        ),
-        AWS_S3_ENDPOINT_URL=f"https://s3.{os.getenv('B2_REGION_NAME', 'us-west-002')}.backblazeb2.com",
-    )
-    def setUp(self):
-        super().setUp()
-        self.boto3_session = boto3.Session(
-            aws_access_key_id=os.getenv("B2_APPLICATION_KEY_ID"),
-            aws_secret_access_key=os.getenv("B2_APPLICATION_KEY"),
-        )
-        self.boto3_session._session.set_config_variable(
-            "s3",
-            {
-                "checksum_calculation": os.getenv(
-                    "AWS_REQUEST_CHECKSUM_CALCULATION", "WHEN_REQUIRED"
-                ),
-                "checksum_validation": os.getenv(
-                    "AWS_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED"
-                ),
-            },
-        )
-        self.s3 = self.boto3_session.client(
-            "s3", endpoint_url="https://s3.eu-central-003.backblazeb2.com"
-        )
-        self.bucket_name = os.getenv("B2_BUCKET_NAME")
-
-    def test_profile_upload_to_b2(self):
-        img = Image.new("RGB", (100, 100), color="blue")
-        img_io = BytesIO()
-        img.save(img_io, "JPEG")
-        img_io.seek(0)
-        profile_image = SimpleUploadedFile(
-            "test_image.jpg", img_io.read(), content_type="image/jpeg"
-        )
-
+class ProfileUploadTests(TestCase):
+    def test_profile_upload_is_saved_and_readable(self):
+        image = BytesIO()
+        Image.new("RGB", (100, 100), color="blue").save(image, "JPEG")
         profile = Profile.objects.create(
-            name="Testi mies",
+            name="Image upload test",
             bio="Hello World!",
-            profile_image=profile_image,
+            profile_image=SimpleUploadedFile(
+                "test_image.jpg", image.getvalue(), content_type="image/jpeg"
+            ),
         )
 
-        try:
-            self.s3.head_object(
-                Bucket=self.bucket_name, Key=f"{profile.profile_image.name}"
-            )
-            image_exists = True
-        except NoCredentialsError:
-            self.fail("B2 credentials not provided")
-        except self.s3.exceptions.NoSuchKey:
-            image_exists = False
-
-        self.assertTrue(image_exists, "The image was not uploaded to B2")
-
-    def tearDown(self):
-        try:
-            self.s3.delete_object(
-                Bucket=self.bucket_name, Key="profile_images/test_image.jpg"
-            )
-        except self.s3.exceptions.NoSuchKey:
-            pass
-        super().tearDown()
+        profile.refresh_from_db()
+        with profile.profile_image.open("rb") as uploaded:
+            with Image.open(uploaded) as stored:
+                self.assertEqual(stored.size, (100, 100))
+                self.assertEqual(stored.format, "JPEG")
