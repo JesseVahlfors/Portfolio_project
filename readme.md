@@ -122,8 +122,8 @@ I chose to work on this project because I needed a platform to showcase my work 
 
 ## Local PostgreSQL and tests
 
-Use either PostgreSQL setup below with a copy of `.env.example` as `.env`.
-Use a local or disposable PostgreSQL instance for this workflow.
+Use either PostgreSQL setup below with a local or disposable instance. For
+development, copy `.env.example` to `.env`. The test settings skip reading `.env`.
 
 ### Docker Compose (PostgreSQL 16)
 
@@ -181,6 +181,26 @@ The test settings accept `TEST_DATABASE_HOST` (`127.0.0.1` or `::1`) and
 variables from the test shell. Tests keep media in a temporary directory,
 send email to Django's in-memory outbox, and disable external reCAPTCHA
 verification. Tests that exercise reCAPTCHA responses use mocks.
+
+### Coverage and lint
+
+With the project's pinned Python version and the PostgreSQL 16 test role and
+database set up as above, run these commands from the repository root in an
+activated virtual environment:
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest --cov --cov-report=term-missing
+python manage.py check --settings=portfolio_project.settings.test
+python manage.py makemigrations --check --dry-run --settings=portfolio_project.settings.test
+ruff check
+```
+
+The report shows line and branch coverage for first-party application and project
+modules, excluding test code and migrations. Coverage is informational.
+Ruff checks syntax, invalid Python constructs, and undefined names.
+The isolated suite exercises profile uploads with local storage. Live Backblaze
+B2 verification is a separate activity.
 
 ## Usage
 
