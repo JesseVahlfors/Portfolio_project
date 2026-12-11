@@ -169,8 +169,7 @@ python -m pytest
 
 ### Test isolation
 
-Pytest uses `portfolio_project.settings.test`. The same settings apply to
-`python manage.py test` by default. Local and CI runners use a disposable
+Both pytest and `python manage.py test` require `portfolio_project.settings.test`. Local and CI runners use a disposable
 PostgreSQL instance with the test role and database from the SQL script.
 Django uses the role's `CREATEDB` privilege to create and drop
 `test_portfolio_test`. Reserve those names for this workflow.

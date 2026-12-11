@@ -175,3 +175,9 @@ def test_manage_test_selects_isolated_settings_with_inherited_production_module(
     result = run_child("manage.py", "test", "--noinput", TEST_DATABASE_HOST="db.example.invalid")
     assert result.returncode != 0
     assert "ImproperlyConfigured: TEST_DATABASE_HOST must be" in result.stderr
+
+
+def test_manage_test_rejects_production_settings_override():
+    result = run_child("manage.py", "test", "--settings", "portfolio_project.settings.prod")
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "Portfolio tests require portfolio_project.settings.test." in result.stderr
