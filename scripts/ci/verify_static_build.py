@@ -66,6 +66,9 @@ def verify_production_settings():
             "AWS_SHARED_CREDENTIALS_FILE": str(Path(config_dir) / "aws-credentials"),
             "BOTO_CONFIG": str(Path(config_dir) / "boto-config"),
         }
+        # Windows must locate its system libraries when initializing TLS.
+        if os.name == "nt" and "SYSTEMROOT" in os.environ:
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
         no_network = AssertionError("The production settings check must not contact a service.")
         with (
             patch.dict(os.environ, env, clear=True),
