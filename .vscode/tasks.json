@@ -3,29 +3,25 @@
     "tasks": [
       {
         "label": "Run Tailwind Watch",
-        "type": "shell",
-        "command": "python",
-        "args": ["manage.py", "tailwind", "start"],
+        "type": "process",
+        "command": "${command:python.interpreterPath}",
+        "args": ["manage.py", "tailwind", "start", "--settings=portfolio_project.settings.dev"],
         "options": {
-          "env": {
-            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
-          }
+          "cwd": "${workspaceFolder}"
         },
-        "problemMatcher": [],
         "group": "build",
         "presentation": {
           "reveal": "always"
-        }
+        },
+        "problemMatcher": []
       },
       {
         "label": "Run Django Server",
-        "type": "shell",
-        "command": "python",
-        "args": ["manage.py", "runserver"],
+        "type": "process",
+        "command": "${command:python.interpreterPath}",
+        "args": ["manage.py", "runserver", "--settings=portfolio_project.settings.dev"],
         "options": {
-          "env": {
-            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
-          }
+          "cwd": "${workspaceFolder}"
         },
         "group": "build",
         "presentation": {
@@ -40,11 +36,11 @@
         "options": {
           "cwd": "${workspaceFolder}"
         },
-        "problemMatcher": [],
         "group": "test",
         "presentation": {
           "reveal": "always"
-        }
+        },
+        "problemMatcher": []
       },
       {
         "label": "Run Tailwind and Django",
@@ -59,15 +55,12 @@
       },
       {
         "label": "Update model migrations",
-        "type": "shell",
-        "command": "python",
-        "args": ["manage.py", "makemigrations"],
+        "type": "process",
+        "command": "${command:python.interpreterPath}",
+        "args": ["manage.py", "makemigrations", "--settings=portfolio_project.settings.dev"],
         "options": {
-          "env": {
-            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
-          }
+          "cwd": "${workspaceFolder}"
         },
-        "problemMatcher": [],
         "group": "build",
         "presentation": {
           "reveal": "always"
@@ -75,15 +68,12 @@
       },
       {
         "label": "Collect Static",
-        "type": "shell",
-        "command": "python",
-        "args": ["manage.py", "collectstatic", "--noinput"],
+        "type": "process",
+        "command": "${command:python.interpreterPath}",
+        "args": ["manage.py", "collectstatic", "--noinput", "--settings=portfolio_project.settings.dev"],
         "options": {
-          "env": {
-            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
-          }
+          "cwd": "${workspaceFolder}"
         },
-        "problemMatcher": [],
         "group": "build",
         "presentation": {
           "reveal": "always"
@@ -91,15 +81,12 @@
       },
       {
         "label": "Tailwind Build",
-        "type": "shell",
-        "command": "python",
-        "args": ["manage.py", "tailwind", "build"],
+        "type": "process",
+        "command": "${command:python.interpreterPath}",
+        "args": ["manage.py", "tailwind", "build", "--settings=portfolio_project.settings.dev"],
         "options": {
-          "env": {
-            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
-          }
+          "cwd": "${workspaceFolder}"
         },
-        "problemMatcher": [],
         "group": "build",
         "presentation": {
           "reveal": "always"
@@ -107,15 +94,12 @@
       },
       {
         "label": "Migrate Database",
-        "type": "shell",
-        "command": "python",
-        "args": ["manage.py", "migrate"],
+        "type": "process",
+        "command": "${command:python.interpreterPath}",
+        "args": ["manage.py", "migrate", "--settings=portfolio_project.settings.dev"],
         "options": {
-          "env": {
-            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
-          }
+          "cwd": "${workspaceFolder}"
         },
-        "problemMatcher": [],
         "group": "build",
         "presentation": {
           "reveal": "always"
@@ -123,24 +107,17 @@
       },
       {
         "label": "Deployment Commands",
-        "type": "shell",
-        "command": "python",
-        "args": ["manage.py", "migrate"],
-        "options": {
-          "env": {
-            "PATH": "${workspaceFolder}\\.venv\\Scripts;${env:PATH}"
-          }
-        },
-        "problemMatcher": [],
+        "detail": "Local build, static collection, and migration using development settings.",
+        "dependsOrder": "sequence",
+        "dependsOn": [
+          "Tailwind Build",
+          "Collect Static",
+          "Migrate Database"
+        ],
         "group": "build",
         "presentation": {
           "reveal": "always"
-        },
-        "dependsOn": [
-          "Migrate Database",
-          "Collect Static",
-          "Tailwind Build"
-        ]
+        }
       }
     ]
-  }
+}

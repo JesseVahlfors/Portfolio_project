@@ -65,164 +65,178 @@ I chose to work on this project because I needed a platform to showcase my work 
 
 ## Installation
 
-1. Clone this repository:
+Clone from `master` and create a task branch before editing.
 
-   ```bash
-   git clone https://github.com/JesseVahlfors/Portfolio_project.git
-   cd Portfolio_project
-   ```
+```sh
+git clone --branch master https://github.com/JesseVahlfors/Portfolio_project.git
+cd Portfolio_project
+```
 
-2. Create and activate a virtual environment:
+Install **Python 3.13.18** (`.python-version`), **Node.js 24.24.0**
+(`.nvmrc`; use the [matching Node release](https://nodejs.org/dist/v24.24.0/))
+and **PostgreSQL 16** (Compose or native below). CI uses PostgreSQL 16.16.
+Confirm the active runtimes with `python --version` and `node --version`.
 
-   ```bash
-   python -m venv venv
-   ```
+### Obtain the pinned Python
 
-   On Windows:
+[Python.org provides source archives for 3.13.18](https://www.python.org/downloads/release/python-31318/).
+To use a prebuilt release on Windows, macOS or glibc Linux, download the
+matching `cpython-3.13.18+20261211-<target>-install_only.tar.gz` from the
+[Astral python-build-standalone release](https://github.com/astral-sh/python-build-standalone/releases/tag/20261211).
+This is a third-party CPython build. Use the regular release archive and match
+the target to your OS and CPU.
 
-   ```bash
-   venv\Scripts\activate
-   ```
+| OS | Target (x64 / ARM64) |
+| --- | --- |
+| Windows | `x86_64-pc-windows-msvc` / `aarch64-pc-windows-msvc` |
+| macOS | `x86_64-apple-darwin` / `aarch64-apple-darwin` |
+| Linux (glibc) | `x86_64-unknown-linux-gnu` / `aarch64-unknown-linux-gnu` |
 
-3. Install the Python dependencies:
+Before extracting, compare the archive's full SHA-256 with the exact filename's
+entry in the publisher's `SHA256SUMS` or the asset digest on the release.
+Calculate it with `Get-FileHash -Algorithm SHA256` in PowerShell,
+`shasum -a 256` on macOS, or `sha256sum` on Linux, passing the archive path.
+Stop on a mismatch. Extract with `tar -xzf` followed by the archive path,
+from a directory outside the checkout where you will keep the runtime. Use
+`python/python.exe` on Windows or `python/bin/python3` on macOS and Linux
+to run `--version` and create the environment. Keep the extracted runtime
+in place while using the virtual environment.
 
-   ```bash
-   pip install -r requirements.txt
-   ```
+### Install dependencies and build
 
-4.  Configure the environment variables:
+Use the verified Python executable for `python -m venv .venv` if it is
+available on `PATH`. Otherwise invoke its full path with those same arguments.
 
-   Create a `.env` file based on `.env.example` and fill in the required values. The example file documents the environment variables used by the application.
+On Linux or macOS:
 
-5. Install the frontend dependencies:
+```sh
+source .venv/bin/activate
+```
 
-   ```bash
-   python manage.py tailwind install
-   ```
+On Windows PowerShell:
 
-6. See [Local PostgreSQL and tests](#local-postgresql-and-tests), then run:
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
 
-   ```bash
-   python manage.py migrate
-   ```
+If activation is unavailable, use `.venv/Scripts/python.exe` on Windows or
+`.venv/bin/python` on Linux and macOS in place of `python`. Use
+`python -m ruff check` in place of `ruff check` in that case. In PowerShell,
+use `npm.cmd` if shell policy blocks `npm.ps1`.
 
-7. Start the Tailwind CSS development watcher:
+From the repository root, before creating `.env`:
 
-   ```bash
-   python manage.py tailwind start
-   ```
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pip check
+npm ci --include=dev --prefix theme/static_src
+npm run build --prefix theme/static_src
+python manage.py collectstatic --noinput --settings=portfolio_project.settings.static_build
+python -m scripts.ci.verify_static_build
+```
 
-8. In a separate terminal, start the Django development server:
-
-   ```bash
-   python manage.py runserver
-   ```
-
-9. Visit `http://127.0.0.1:8000/` in your browser to view the portfolio.
+Stop if a command fails. The verifier checks the CSS, hashed manifest target,
+Git ignore rules, and production settings with synthetic values and blocked
+service access. Repeat the full [clean static build](docs/static-build.md) in
+a fresh checkout. Leave generated Tailwind CSS and `staticfiles/` untracked.
 
 ## Local PostgreSQL and tests
 
-Use either PostgreSQL setup below with a local or disposable instance. For
-development, copy `.env.example` to `.env`. The test settings skip reading `.env`.
+Copy `.env.example` to `.env` for development (`cp .env.example .env` in a
+POSIX shell or `Copy-Item .env.example .env` in PowerShell). Use only local
+credentials. The test settings skip reading `.env`.
 
 ### Docker Compose (PostgreSQL 16)
 
-```bash
+```sh
+docker compose config --quiet
 docker compose up -d --wait
-python manage.py migrate
-python -m pytest
+docker compose exec db psql -U portfolio_dev -d portfolio_dev -c "SHOW server_version;"
 ```
 
-The development settings in `.env.example` match the Compose service. It listens
-on `127.0.0.1:55432` on the host. On first startup, PostgreSQL initializes the
-persistent volume and creates a separate test role and database.
-Use `docker compose down` to stop it while retaining local data.
+The service uses the `postgres:16` image and listens on `127.0.0.1:55432`.
+On the first start with an empty volume, it creates both the development and
+test databases and roles. Use `docker compose down` when done to retain the data
+and stop the service. When using Compose, leave the example database values
+and the default test port in place.
 
-### Native PostgreSQL
+### Native PostgreSQL (PostgreSQL 16)
 
-On a local PostgreSQL server, create a development login and database as a
-local PostgreSQL administrator. For example, run the following in `psql`:
+Start a local PostgreSQL 16 server listening on loopback. From the repository
+root, open `psql` as a local PostgreSQL administrator, connected to the
+`postgres` database, and provision the roles and databases once:
 
 ```sql
+SHOW server_version;
 CREATE ROLE portfolio_dev LOGIN PASSWORD 'portfolio-dev-only';
 CREATE DATABASE portfolio_dev OWNER portfolio_dev;
+\i docker/postgres/init-test.sql
 ```
 
-Connect as the local administrator to `postgres` and run
-`\i docker/postgres/init-test.sql` in `psql` from the repository root to
-provision the separate test role and database. Provision them once per
-instance. In `.env`, set the development `DATABASE_*` values for your native
-installation, typically with `DATABASE_PORT=5432`. Then run
-`python manage.py migrate`.
+Set `DATABASE_PORT` in `.env` to the native server's port. Set the test port
+in the shell as well. For example, on Linux or macOS:
 
-Set the test port in the shell before running pytest. Use the actual port
-if it differs from 5432:
-
-```bash
-TEST_DATABASE_PORT=5432 python -m pytest
+```sh
+export TEST_DATABASE_PORT=5432
 ```
+
+On Windows PowerShell:
 
 ```powershell
 $env:TEST_DATABASE_PORT = "5432"
-python -m pytest
 ```
 
-### Test isolation
+### Run development and verification commands
 
-Both pytest and `python manage.py test` require `portfolio_project.settings.test`. Local and CI runners use a disposable
-PostgreSQL instance with the test role and database from the SQL script.
-Django uses the role's `CREATEDB` privilege to create and drop
-`test_portfolio_test`. Reserve those names for this workflow.
-
-The test settings accept `TEST_DATABASE_HOST` (`127.0.0.1` or `::1`) and
-`TEST_DATABASE_PORT` from the process environment. They default to
-`127.0.0.1:55432` and fail at startup on invalid values or inherited
-`PG*` variables, which libpq can use to redirect connections. Clear those
-variables from the test shell. Tests keep media in a temporary directory,
-send email to Django's in-memory outbox, and disable external reCAPTCHA
-verification. Tests that exercise reCAPTCHA responses use mocks.
-
-### Coverage and lint
-
-With the project's pinned Python version and the PostgreSQL 16 test role and
-database set up as above, run these commands from the repository root in an
-activated virtual environment:
-
-```bash
-python -m pip install -r requirements-dev.txt
-python -m pytest --cov --cov-report=term-missing
-python manage.py check --settings=portfolio_project.settings.test
-python manage.py makemigrations --check --dry-run --settings=portfolio_project.settings.test
-ruff check
-```
-
-The report shows line and branch coverage for first-party application and project
-modules, excluding test code and migrations. Coverage is informational.
-Ruff checks syntax, invalid Python constructs, and undefined names.
-The isolated suite exercises profile uploads with local storage. Live Backblaze
-B2 verification is a separate activity.
-
-### GitHub Actions
-
-The `checks` workflow runs `django-postgres`, `static-build`, and `lint-and-docs`
-on pull requests into `master` and pushes to `master`. The `pr-format` job runs
-only on pull requests into `master`. It checks that the single standalone
-`Closes #N` line points to an open task with the same task ID. Mention related
-issues by number without additional closing keywords.
-
-Run the workflow regression cases and the documentation check locally from
-the repository root.
+With either database option, use the development settings and local `.env`:
 
 ```sh
+python manage.py check
+python manage.py migrate --noinput
+python manage.py runserver
+```
+
+Open `http://127.0.0.1:8000/`. To rebuild CSS when templates change, run
+`python manage.py tailwind start` in a separate terminal with the same virtual
+environment and Node on `PATH`. In VS Code, select the `.venv` interpreter
+with **Python: Select Interpreter** before running the tasks and keep Node on
+VS Code's inherited `PATH`. The **Deployment Commands** task prepares local
+assets and migrates the local development database with development settings.
+See the [release checklist](deployment_checklist.md) for Render releases.
+
+Run the suite and repository checks from the root:
+
+```sh
+python manage.py check --settings=portfolio_project.settings.test
+python manage.py makemigrations --check --dry-run --settings=portfolio_project.settings.test
+python -m pytest --cov --cov-report=term-missing -o verbosity_subtests=1
+ruff check
 python -m unittest discover -s scripts/ci -p '*_tests.py' -v
 python -m scripts.ci.check_docs
 ```
 
-The documentation check scans prose in this README, the deployment checklist,
-and Markdown under `docs/` for unfilled tokens such as `{{PROJECT_NAME}}`. Keep
-template syntax and placeholder examples in Markdown code spans or blocks.
-See [clean static asset build](docs/static-build.md) for the static and
-production settings checks.
+Both pytest and `python manage.py test` select the dedicated test settings.
+Clear any alternate `DJANGO_SETTINGS_MODULE` and inherited `PG*` variables
+before running tests. Test settings accept a loopback `TEST_DATABASE_HOST`
+(`127.0.0.1` or `::1`) and `TEST_DATABASE_PORT`, defaulting to
+`127.0.0.1:55432`. The synthetic test role creates and drops
+`test_portfolio_test`. Reserve the test role and database names for this workflow.
+Tests use temporary media, in-memory email and mocked reCAPTCHA responses.
+Coverage reports first-party lines and branches and is informational.
+
+### GitHub Actions
+
+[`checks.yml`](.github/workflows/checks.yml) runs `django-postgres`,
+`static-build`, and `lint-and-docs` on PRs into `master` and pushes to
+`master`. The `pr-format` job runs only on PRs into `master`. It validates
+the standalone closing reference against an open issue with the matching task
+ID. The active ruleset requires all four checks before merge. See
+[AGENTS.md](AGENTS.md) for branch protection and the independent review rules.
+
+The workflow regression suite rejects hardcoded Windows virtual environment
+paths in VS Code tasks. The documentation check scans prose in this README, the
+deployment checklist, and Markdown under `docs/`. Keep template syntax
+and placeholder examples in Markdown code spans or blocks.
 
 ## Usage
 

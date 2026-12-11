@@ -13,7 +13,6 @@ Closes #
 ## How it was tested
 
 <!-- List checks run, environment and isolation, actual results, and CI links when available. -->
-<!-- During bootstrap, include the applicable local evidence required by AGENTS.md. -->
 <!-- List skipped or unavailable checks and explain why. -->
 
 ## Spec gaps and assumptions

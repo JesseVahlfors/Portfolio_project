@@ -1,152 +1,40 @@
-# 🚀 Deployment Checklist (Django + Tailwind + Render)
+# Deployment checklist
 
-A simple checklist to use before pushing updates to production.  
-Follow this to avoid common deployment issues with migrations, static files, and Tailwind builds.
+## Before requesting review
 
----
+- Start from current `master` on a task branch. Open one PR to `master` and
+  record migration and Render impact in its template.
+- Set up local PostgreSQL 16 and the pinned tools using the
+  [README](readme.md#installation). Run the applicable checks and run the
+  [clean static build](docs/static-build.md) in a checkout without `.env`.
+  Include new migration files with the model changes that require them.
+- Stage explicit paths with `git add -- path/to/file` and review
+  `git diff --cached`. Keep `.env`, local media, `node_modules/`, generated
+  Tailwind CSS and `staticfiles/` out of the commit.
+- Wait for all four required checks and independent review. Jesse verifies the
+  final squash message and squash-merges under the
+  [repository rules](AGENTS.md).
 
-## 0. If working on a feature branch — merge it before deploy
+## Owner-authorized Render release
 
-Make sure your feature branch is fully merged into `main` before pushing to production.
+A merge into `master` integrates changes. Auto-deploy is disabled during the
+refresh. Jesse explicitly authorizes each production release and any change
+to auto-deploy.
 
-1. Switch to main:
-
-        git switch main
-
-2. Pull the latest changes:
-
-        git pull
-
-3. Merge your feature branch into main:
-
-        git merge feature/your-branch-name
-
-4. Push main to GitHub:
-
-        git push
-
-After this, continue with the normal deployment steps below.
-
-## 1. Update Virtual Environment (optional)
-
-If you installed or updated dependencies:
-
-    pip freeze > requirements.txt
-
-Then commit the updated `requirements.txt`.
-
----
-
-## 2. Run Migrations Locally
-
-Before pushing anything:
-
-    python manage.py makemigrations
-    python manage.py migrate
-
-- Confirm new migration files were created.  
-- Verify that all migrations apply cleanly.  
-- Commit migration files with your other changes.
-
----
-
-## 3. Run the Development Server
-
-    python manage.py runserver
-
-Check the following:
-
-- Project list page loads correctly  
-- Project detail pages load (hero, summary, HTML content)  
-- Profile/About pages render correctly  
-- Images load  
-- No missing template variables  
-- No Django errors in console  
-
----
-
-## 4. Build Tailwind CSS (locally)
-
-    python manage.py tailwind build
-
-Verify:
-
-- No Tailwind errors  
-- CSS updates appear in dev mode  
-- No missing classes or purge issues  
-
-(Even if Render builds Tailwind automatically, this step catches issues early.)
-
----
-
-## 5. Collect Static Files
-
-    python manage.py collectstatic --noinput
-
-Check:
-
-- Static files collect successfully  
-- No path or configuration errors  
-
----
-
-## 6. Commit All Changes
-
-    git add .
-    git commit -m "deploy: update models, migrations, templates, and static build"
-    git push
-
-Ensure you included:
-
-- Model updates  
-- Migration files  
-- Template changes  
-- Static files (if tracked)  
-- Tailwind build output (if tracked) 
-
----
-## 7. Deploy to Production (Render)
-
-Render will:
-
-1. Pull your latest commit  
-2. Install dependencies  
-3. Run your build command  
-4. Apply migrations (if configured)  
-5. Start your Django server  
-
-After deployment completes, visit your production site and verify:
-
-- Pages load without errors  
-- Styles look correct (Tailwind built correctly)  
-- Static files load (no 404s)  
-- New project content appears as expected  
-
----
-
-## 8. Optional: Post-Deploy Checklist
-
-For extra safety:
-
-- Test the live website on desktop + mobile  
-- Test any new links you added (GitHub, live link, PyPI URL)  
-- Confirm project slugs work  
-- Ensure Django Admin loads properly  
-
----
-
-## ✨ Notes
-
-- Always commit migrations together.  
-- Use `blank=True` for optional model fields to keep admin/forms clean.  
-- Tailwind build + `collectstatic` are the most common causes of missing styles.  
-- If deployment fails, check logs first for:  
-  - Missing environment variables  
-  - Missing migrations  
-  - Tailwind build errors  
-  - `collectstatic` errors  
-  - Import errors  
-
----
-
-Happy deploying! 🚀
+- Confirm the selected reviewed `master` commit, the service branch and the
+  configured build, migration and start commands in Render. Check the target
+  runtime against `.python-version` and `.nvmrc` and verify PostgreSQL 16.
+  Confirm the actual runtime in the new release logs.
+- The recorded service setup installs production requirements, installs and
+  builds Tailwind through Django, then runs `collectstatic --noinput` in the
+  build. The pre-deploy step runs `python manage.py migrate` and the start
+  command is `gunicorn portfolio_project.wsgi:application`. Verify settings
+  in Render before relying on them. Use the local verification commands in the
+  README for development and CI.
+- Review migration and rollback implications before releasing. If the release
+  changes the schema or data, confirm the applicable database backup and
+  recovery plan with Jesse.
+- Trigger the manual release only after authorization. Check the release logs,
+  public pages and project links, CSS and uploaded images, and Django admin.
+  Verify any changed integration using the agreed production smoke checks.
+  Record the released SHA and the result in the release record.
