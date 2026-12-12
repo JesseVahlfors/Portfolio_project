@@ -9,11 +9,15 @@ Use the GitHub issue for the task's scope, acceptance criteria, and dependencies
   task from current `master` on a dedicated branch and open one independently
   reviewed PR per task targeting `master`.
 - Start the PR title with the issue's milestone task ID. Fill in the PR
-  template and include one standalone `Closes #N` for the validated task issue.
-  Refer to related issues by number or link. Check the PR title and branch
-  commit messages for unintended closing references during review. Before
-  squash-merging, Jesse inspects the final squash title and body and removes
-  every closing reference other than the validated task issue.
+  template and put the primary task's standalone `Closes #N` line first.
+  Add one standalone closing line per distinct, open, same-repository
+  `review-finding` resolved by the PR, up to ten linked issues total.
+  Jesse must explicitly approve each incorporation in the primary issue's
+  `## Acceptance criteria` section with a checklist item on its own line,
+  `- [ ] Incorporates review finding #N`. Checked items also count. Refer
+  to unrelated or deferred findings by number or link so they stay open.
+  See the [reviewer rules](docs/reviewer-rules.md) for reviewed-head
+  verification and Jesse's pre-merge closing-set inspection.
 - Direct commits and pushes to `master` are prohibited. Only Jesse squash-merges
   after independent review, resolution of Blocking findings, and verification.
   Leave the PR open for review. Agents never approve, merge, or close issues.

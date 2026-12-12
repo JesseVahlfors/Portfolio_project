@@ -8,10 +8,19 @@ squash-merge. Agents never close issues or use approval language such as
 ## What to check
 
 1. Confirm the PR covers its issue's acceptance criteria and stays in scope.
-   Check its milestone task ID, validated closing issue reference, and `master`
-   base. Inspect the PR title and branch commit messages for unintended closing
-   keywords and require their removal. Jesse checks the final squash title
-   and body before merging so only the validated task issue closes automatically.
+   Check its milestone task ID, primary closing reference, and `master` base.
+   For every additional closing reference, confirm Jesse explicitly approved
+   the incorporation recorded in the task's acceptance criteria and verify
+   the finding's resolution against the current PR head. Record that evidence
+   for each finding in the review and repeat the check if the head changes.
+   Inspect the PR title and branch commit messages for unintended closing
+   directives and require their removal.
+   Before squash-merging, Jesse checks the intended closing set against the
+   PR description and GitHub's Development sidebar, then checks the PR
+   title, branch commit messages, and the final squash title and body for
+   unintended directives. Only the primary task and verified incorporated
+   findings should close on merge. Use an ordinary issue mention for other
+   issues, such as `Related issue: #123`.
 2. Compare the changes with applicable approved repository specs and
    architecture. Check for changes to existing behavior, data, and deployment.
    Verify that any Render impact is disclosed and private material stays private.
