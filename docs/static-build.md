@@ -25,11 +25,15 @@ The build settings use the shared asset paths and WhiteNoise's
 `css/dist/styles.css` to an existing hashed file. It checks that Git ignores
 both generated directories and tracks nothing under either one.
 
-The same command loads the production settings with synthetic values, runs
-Django's `check` with database connections and outbound sockets blocked, and
-compares the effective production staticfiles backend with the build backend.
-Run it without a local `.env` file because the production settings read that
-file during import.
+The same command loads production settings with synthetic values and blocks
+database connections and outbound sockets. It runs Django's `check --deploy`
+and fails on warnings other than `security.W005` and `security.W021`, which
+correspond to the intentional single-host HSTS stage without preload. The
+probe checks static storage parity, HTTPS redirects and headers, development
+URL gating, and the admin and contact CSRF paths. Its forwarded HTTPS scenario
+simulates a trusted proxy. See the [release checklist](../deployment_checklist.md)
+for the live ingress checks. Run the command without a local `.env` file
+because the production settings read that file during import.
 
 ## Build-time npm advisory triage
 

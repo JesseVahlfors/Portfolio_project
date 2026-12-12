@@ -7,6 +7,14 @@ import shutil
 # Development flags
 DEBUG = env.bool("DEBUG", default=False)
 
+if DEBUG:
+    INSTALLED_APPS = [*INSTALLED_APPS, "debug_toolbar", "django_browser_reload"]
+    MIDDLEWARE = [
+        *MIDDLEWARE,
+        "debug_toolbar.middleware.DebugToolbarMiddleware",
+        "django_browser_reload.middleware.BrowserReloadMiddleware",
+    ]
+
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 
 # Development PostgreSQL connection.
