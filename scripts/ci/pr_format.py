@@ -1,8 +1,9 @@
-"""Validate the single closing reference in a GitHub pull request."""
+"""Validate the task and incorporated finding closures in a pull request."""
 
 import json
 import os
 import re
+from html import unescape
 from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
@@ -22,6 +23,14 @@ CLOSING_REFERENCE = re.compile(
     re.IGNORECASE,
 )
 NON_TASK_LABELS = {"owner-task", "review-finding"}
+MAX_LINKED_ISSUES = 10
+HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+ACCEPTANCE_CRITERIA = re.compile(
+    r"Acceptance criteria(?: [—–-] \S.*)?", re.IGNORECASE
+)
+INCORPORATED_FINDING = re.compile(
+    r"^- \[[ xX]\] Incorporates review finding #([1-9][0-9]*)[ \t]*$"
+)
 
 
 class FormatError(Exception):
@@ -53,23 +62,52 @@ def fetch_issue(repository_url, number, token):
         raise FormatError("GitHub issue lookup did not return usable data.") from error
 
 
-def validate_pr(title, body, repository_url, lookup_issue):
-    title_match = TASK_TITLE.match(title)
-    if not title_match:
-        raise FormatError("Start the PR title with its milestone task ID, e.g. 'M0-T07: Full CI'.")
-
+def visible_markdown(body):
     # Mask comments without joining text across them or changing line boundaries.
-    visible_body = HTML_COMMENT.sub(
+    return HTML_COMMENT.sub(
         lambda comment: re.sub(r"[^\n]", " ", comment[0]),
         (body or "").replace("\r\n", "\n"),
     )
-    closing_lines = [
-        match for _, line in unfenced_lines(visible_body) if (match := CLOSING_LINE.fullmatch(line))
-    ]
-    if len(closing_lines) != 1 or len(CLOSING_REFERENCE.findall(visible_body)) != 1:
-        raise FormatError("Use exactly one issue-closing reference, 'Closes #N' on its own line.")
 
-    number = closing_lines[0].group(1)
+
+def closing_numbers(body):
+    remaining = body.splitlines()
+    numbers = []
+    for line_number, line in unfenced_lines(body):
+        if match := CLOSING_LINE.fullmatch(line):
+            numbers.append(match[1])
+            remaining[line_number - 1] = ""
+
+    other_text = "\n".join(remaining)
+    normalized = re.sub(r"[`*_~\\]", "", unescape(other_text))
+    if not numbers or CLOSING_REFERENCE.search(other_text) or CLOSING_REFERENCE.search(normalized):
+        raise FormatError("Use only standalone 'Closes #N' lines, with the primary task first.")
+    if len(set(numbers)) != len(numbers):
+        raise FormatError("Closing references must be distinct.")
+    if len(numbers) > MAX_LINKED_ISSUES:
+        raise FormatError("GitHub allows at most ten linked issues per PR.")
+    return numbers
+
+
+def incorporated_findings(body):
+    if not isinstance(body, str):
+        raise FormatError("GitHub issue lookup did not return usable task acceptance criteria.")
+
+    findings = set()
+    criteria_level = None
+    for _, line in unfenced_lines(visible_markdown(body)):
+        if heading := HEADING.fullmatch(line):
+            level = len(heading[1])
+            if criteria_level is not None and level <= criteria_level:
+                break
+            if criteria_level is None and ACCEPTANCE_CRITERIA.fullmatch(heading[2]):
+                criteria_level = level
+        elif criteria_level is not None and (match := INCORPORATED_FINDING.fullmatch(line)):
+            findings.add(match[1])
+    return findings
+
+
+def open_issue(number, repository_url, lookup_issue):
     issue = lookup_issue(number)
     if (
         not isinstance(issue, dict)
@@ -81,20 +119,46 @@ def validate_pr(title, body, repository_url, lookup_issue):
     if issue.get("state") != "open":
         raise FormatError(f"Issue #{number} must be open.")
 
-    issue_title = issue.get("title")
-    issue_match = TASK_TITLE.match(issue_title) if isinstance(issue_title, str) else None
-    if not issue_match or issue_match.group(1) != title_match.group(1):
-        raise FormatError(f"Issue #{number} must start with the same task ID as the PR title.")
+    return issue
 
+
+def issue_labels(issue):
     labels = issue.get("labels")
     if not isinstance(labels, list) or not all(
         isinstance(label, dict) and isinstance(label.get("name"), str) for label in labels
     ):
         raise FormatError("GitHub issue lookup did not return usable label data.")
-    if NON_TASK_LABELS.intersection(label["name"].casefold() for label in labels):
-        raise FormatError(f"Issue #{number} is an owner task or a review finding.")
+    return {label["name"].casefold() for label in labels}
 
-    return number
+
+def validate_pr(title, body, repository_url, lookup_issue):
+    title_match = TASK_TITLE.match(title)
+    if not title_match:
+        raise FormatError("Start the PR title with its milestone task ID, e.g. 'M0-T07: Full CI'.")
+
+    primary, *findings = closing_numbers(visible_markdown(body))
+    issue = open_issue(primary, repository_url, lookup_issue)
+    issue_title = issue.get("title")
+    issue_match = TASK_TITLE.match(issue_title) if isinstance(issue_title, str) else None
+    if not issue_match or issue_match.group(1) != title_match.group(1):
+        raise FormatError(f"Issue #{primary} must start with the same task ID as the PR title.")
+    if NON_TASK_LABELS & issue_labels(issue):
+        raise FormatError(f"Issue #{primary} is an owner task or a review finding.")
+
+    if findings:
+        incorporated = incorporated_findings(issue.get("body"))
+        for number in findings:
+            if number not in incorporated:
+                raise FormatError(f"Review finding #{number} is not incorporated into task acceptance criteria.")
+            finding = open_issue(number, repository_url, lookup_issue)
+            labels = issue_labels(finding)
+            if "review-finding" not in labels or "owner-task" in labels:
+                raise FormatError(f"Issue #{number} must be labeled review-finding and cannot be an owner task.")
+            finding_title = finding.get("title")
+            if not isinstance(finding_title, str) or TASK_TITLE.match(finding_title):
+                raise FormatError(f"Issue #{number} must be a review finding without a milestone task ID.")
+
+    return primary
 
 
 def main():
@@ -114,7 +178,7 @@ def main():
         raise SystemExit(str(error)) from error
     except (KeyError, OSError, TypeError, ValueError) as error:
         raise SystemExit("Unable to read the pull request event or API configuration.") from error
-    print(f"PR format and closing target #{number} verified.")
+    print(f"PR format and closing references verified for primary task #{number}.")
 
 
 if __name__ == "__main__":

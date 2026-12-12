@@ -229,9 +229,12 @@ Coverage reports first-party lines and branches and is informational.
 [`checks.yml`](.github/workflows/checks.yml) runs `django-postgres`,
 `static-build`, and `lint-and-docs` on PRs into `master` and pushes to
 `master`. The `pr-format` job runs only on PRs into `master`. It validates
-the standalone closing reference against an open issue with the matching task
-ID. The active ruleset requires all four checks before merge. See
-[AGENTS.md](AGENTS.md) for branch protection and the independent review rules.
+the first standalone closing reference against an open issue with the matching
+task ID. Any additional closing reference must target a distinct open review
+finding in this repository that is explicitly incorporated into the primary
+task's acceptance criteria. The active ruleset requires all four checks before
+merge. See [AGENTS.md](AGENTS.md) for branch protection and the independent
+review rules.
 
 The workflow regression suite rejects hardcoded Windows virtual environment
 paths in VS Code tasks. The documentation check scans prose in this README, the
