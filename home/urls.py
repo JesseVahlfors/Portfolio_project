@@ -4,7 +4,7 @@ from django.contrib.sitemaps.views import sitemap
 from django.urls import path
 
 from .sitemaps import MainViewSitemap, ProjectsViewSitemap
-from .views import MainView, ProjectDetailView, ProjectsView, contact
+from .views import MainView, ProjectDetailView, ProjectsView, contact, robots_txt
 
 sitemaps = {
     "main": MainViewSitemap,
@@ -19,6 +19,7 @@ urlpatterns = [
         "projects/<slug:slug>/", ProjectDetailView.as_view(), name="home/project_detail"
     ),
     path("sitemap.xml", sitemap, {"sitemaps": sitemaps}, name="sitemap"),
+    path("robots.txt", robots_txt, name="robots_txt"),
 ]
 
 if settings.DEBUG:
