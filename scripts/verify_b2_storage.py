@@ -30,7 +30,6 @@ REQUIRED_TEST_ENV_VARS = (
     "B2_ISOLATED_TEST_REGION",
     "B2_ISOLATED_TEST_PREFIX",
 )
-DEFAULT_FORBIDDEN_BUCKETS = frozenset({"portfolio-storage"})
 FORBIDDEN_ADMIN_CAPABILITIES = frozenset(
     {"deleteBuckets", "writeKeys", "deleteKeys", "listKeys"}
 )
@@ -85,7 +84,7 @@ def _normalize_prefix(raw_prefix: str) -> str:
 
 
 def _collect_forbidden_buckets(environ: Mapping[str, str]) -> frozenset[str]:
-    buckets = {name.casefold() for name in DEFAULT_FORBIDDEN_BUCKETS}
+    buckets: set[str] = set()
     prod_bucket = environ.get("B2_BUCKET_NAME", "").strip()
     if prod_bucket:
         buckets.add(prod_bucket.casefold())
@@ -127,6 +126,11 @@ def load_isolated_config(
     prefix = _normalize_prefix(env["B2_ISOLATED_TEST_PREFIX"])
 
     forbidden_buckets = _collect_forbidden_buckets(env)
+    if not forbidden_buckets:
+        raise B2VerificationConfigError(
+            "At least one forbidden production bucket name must be supplied via "
+            "B2_FORBIDDEN_BUCKETS or B2_BUCKET_NAME."
+        )
     if bucket_name.casefold() in forbidden_buckets:
         raise B2VerificationConfigError(
             f"Target bucket '{bucket_name}' is forbidden for isolated test verification."

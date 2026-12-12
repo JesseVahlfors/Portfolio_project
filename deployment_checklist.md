@@ -29,13 +29,14 @@ to auto-deploy.
     `pip3 install -r requirements.txt && npm ci --include=dev --prefix theme/static_src && npm run build --prefix theme/static_src && python manage.py collectstatic --noinput`
   - Keep the pre-deploy command `python manage.py migrate` and start command
     `gunicorn portfolio_project.wsgi:application`.
-  - Render reads `.python-version` (`3.13.18`) and `.nvmrc` (`24.24.0`) at the
-    repository root unless overridden by `PYTHON_VERSION` or `NODE_VERSION`
-    (which take precedence over the files; `NODE_VERSION` also yields to
-    `.node-version` if added). Explicit `PYTHON_VERSION` / `NODE_VERSION` env
-    vars are optional when the root files are present, or may be set to match
-    `3.13.18` and `24.24.0` explicitly. Confirm the actual Python, Node.js, and
-    PostgreSQL 16 versions in the new release logs.
+  - Render's descending runtime precedence is `PYTHON_VERSION` >
+    `.python-version` (`3.13.18`) for Python, and `NODE_VERSION` >
+    `.node-version` > `.nvmrc` (`24.24.0`) > `package.json` `engines.node` for
+    Node.js. Explicit `PYTHON_VERSION` / `NODE_VERSION` env vars are optional
+    when `.python-version` and `.nvmrc` are present (with no `.node-version`
+    override), or may be set explicitly to `3.13.18` and `24.24.0` to pin with
+    highest precedence. Confirm the actual Python, Node.js, and PostgreSQL 16
+    versions in the new release logs.
 - **Database backup and legacy env cleanup (release-only):**
   - Confirm a fresh `pg_dump` backup and verified local restore (`M1-T07`) plus
     the local media backup exist outside the repository before releasing. If
@@ -77,19 +78,20 @@ to auto-deploy.
   - Before the live release, verify `Profile` upload, safe replacement,
     readback, and cleanup against the isolated test bucket using
     `python -m scripts.verify_b2_storage --confirm-isolated-b2-test` with
-    dedicated `B2_ISOLATED_TEST_*` credentials (never production keys).
+    dedicated `B2_ISOLATED_TEST_*` credentials and `B2_FORBIDDEN_BUCKETS`
+    naming the production media bucket (never production keys).
   - During the authorized release, swap Render's `B2_APPLICATION_KEY_ID` and
     `B2_APPLICATION_KEY` to the new least-privilege production key scoped only
-    to `portfolio-storage`. Keep the previous `portfolio-key` active until all
-    live media and smoke checks pass.
-  - Revoke the old `portfolio-key` in Backblaze B2 **only after** live checks
-    (including existing image rendering and a safe copy-only `Profile` check)
-    succeed.
-  - **Post-revocation rollback warning:** Revoking the old `portfolio-key` is a
-    one-way credential cutover. Rolling back code or environment snapshots
-    that still reference the revoked key will break media reads, uploads, and
-    deletes unless the new least-privilege production B2 key (or a newly
-    provisioned replacement key) remains configured in Render.
+    to the production media bucket. Keep the previous overprivileged
+    production B2 key active until all live media and smoke checks pass.
+  - Revoke the superseded overprivileged production key in Backblaze B2 **only
+    after** live checks (including existing image rendering and a safe
+    copy-only `Profile` check) succeed.
+  - **Post-revocation rollback warning:** Revoking the superseded production
+    key is a one-way credential cutover. Rolling back code or environment
+    snapshots that still reference the revoked key will break media reads,
+    uploads, and deletes unless the new least-privilege production B2 key (or a
+    newly provisioned replacement key) remains configured in Render.
 - **Manual release and live smoke checks:**
   - Trigger the manual release only after explicit owner authorization. Check
     the release logs for pinned Python/Node versions, lockfile-based Tailwind

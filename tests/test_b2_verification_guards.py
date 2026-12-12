@@ -17,11 +17,12 @@ from scripts.verify_b2_storage import (
 
 def valid_env(**overrides):
     env = {
-        "B2_ISOLATED_TEST_BUCKET_NAME": "portfolio-storage-test",
+        "B2_ISOLATED_TEST_BUCKET_NAME": "synthetic-isolated-test-bucket",
         "B2_ISOLATED_TEST_KEY_ID": "test-key-id",
         "B2_ISOLATED_TEST_KEY": "test-key-secret",
-        "B2_ISOLATED_TEST_REGION": "eu-central-003",
+        "B2_ISOLATED_TEST_REGION": "synthetic-region-1",
         "B2_ISOLATED_TEST_PREFIX": "media/b2-verify-test/",
+        "B2_FORBIDDEN_BUCKETS": "synthetic-prod-bucket",
     }
     env.update(overrides)
     return env
@@ -75,6 +76,17 @@ def test_load_isolated_config_rejects_missing_or_blank_vars(missing_var):
         load_isolated_config(env, allow_in_pytest=True)
 
 
+@pytest.mark.parametrize("forbidden_value", ["", "   ", " , "])
+def test_load_isolated_config_requires_at_least_one_forbidden_bucket(forbidden_value):
+    env = valid_env(B2_FORBIDDEN_BUCKETS=forbidden_value)
+    with pytest.raises(B2VerificationConfigError, match="B2_FORBIDDEN_BUCKETS"):
+        load_isolated_config(env, allow_in_pytest=True)
+
+    env.pop("B2_FORBIDDEN_BUCKETS")
+    with pytest.raises(B2VerificationConfigError, match="B2_FORBIDDEN_BUCKETS"):
+        load_isolated_config(env, allow_in_pytest=True)
+
+
 @pytest.mark.parametrize(
     "bad_prefix",
     ["", "media", "media/", "/media/test/", "other/test/", "media/../test/", "media/a b/"],
@@ -90,8 +102,8 @@ def test_load_isolated_config_rejects_unsafe_or_missing_test_prefix(bad_prefix):
 @pytest.mark.parametrize(
     "env_overrides",
     [
-        {"B2_ISOLATED_TEST_BUCKET_NAME": "portfolio-storage"},
-        {"B2_ISOLATED_TEST_BUCKET_NAME": "PORTFOLIO-STORAGE"},
+        {"B2_ISOLATED_TEST_BUCKET_NAME": "synthetic-prod-bucket"},
+        {"B2_ISOLATED_TEST_BUCKET_NAME": "SYNTHETIC-PROD-BUCKET"},
         {
             "B2_ISOLATED_TEST_BUCKET_NAME": "custom-prod-bucket",
             "B2_BUCKET_NAME": "custom-prod-bucket",
@@ -138,7 +150,7 @@ def test_verify_credential_isolation_rejects_account_wide_key():
 
 def test_verify_credential_isolation_rejects_mismatched_or_forbidden_bucket_key():
     config = load_isolated_config(valid_env(), allow_in_pytest=True)
-    for bad_bucket in ("portfolio-storage", "some-other-bucket"):
+    for bad_bucket in ("synthetic-prod-bucket", "some-other-bucket"):
         allowed = {
             "bucketName": bad_bucket,
             "capabilities": ["readFiles", "writeFiles", "deleteFiles"],
@@ -154,7 +166,7 @@ def test_verify_credential_isolation_rejects_mismatched_or_forbidden_bucket_key(
 def test_verify_credential_isolation_rejects_admin_capabilities_and_cross_bucket_s3():
     config = load_isolated_config(valid_env(), allow_in_pytest=True)
     admin_allowed = {
-        "bucketName": "portfolio-storage-test",
+        "bucketName": "synthetic-isolated-test-bucket",
         "capabilities": ["readFiles", "writeFiles", "deleteFiles", "writeKeys"],
     }
     with pytest.raises(B2IsolationError, match="administrative capabilities"):
@@ -165,7 +177,7 @@ def test_verify_credential_isolation_rejects_admin_capabilities_and_cross_bucket
         )
 
     valid_allowed = {
-        "bucketName": "portfolio-storage-test",
+        "bucketName": "synthetic-isolated-test-bucket",
         "capabilities": ["listBuckets", "listFiles", "readFiles", "writeFiles", "deleteFiles"],
     }
     with pytest.raises(B2IsolationError, match="S3 head_bucket succeeded"):
@@ -179,7 +191,7 @@ def test_verify_credential_isolation_rejects_admin_capabilities_and_cross_bucket
 def test_verify_credential_isolation_succeeds_for_least_privilege_test_key():
     config = load_isolated_config(valid_env(), allow_in_pytest=True)
     valid_allowed = {
-        "bucketName": "portfolio-storage-test",
+        "bucketName": "synthetic-isolated-test-bucket",
         "capabilities": [
             "listBuckets",
             "listFiles",
@@ -195,5 +207,5 @@ def test_verify_credential_isolation_succeeds_for_least_privilege_test_key():
         b2_api_factory=fake_b2_api(valid_allowed),
         s3_client_factory=fake_s3_client(allow_forbidden=False),
     )
-    assert result["bucket_name"] == "portfolio-storage-test"
-    assert SimpleNamespace(**result).bucket_name == "portfolio-storage-test"
+    assert result["bucket_name"] == "synthetic-isolated-test-bucket"
+    assert SimpleNamespace(**result).bucket_name == "synthetic-isolated-test-bucket"

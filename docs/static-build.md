@@ -60,12 +60,12 @@ reports zero vulnerabilities:
 
 ## Render build and runtime parity
 
-Render's native Python and Node.js runtimes read `.python-version` (`3.13.18`)
-and `.nvmrc` (`24.24.0`) at the repository root unless overridden by
-`PYTHON_VERSION` or `NODE_VERSION` environment variables (or `.node-version` for
-Node.js). Explicit `PYTHON_VERSION` / `NODE_VERSION` env vars are optional when
-the root files are present, though setting them explicitly pins the dashboard
-configuration with highest precedence.
+Render's descending runtime precedence is `PYTHON_VERSION` > `.python-version`
+(`3.13.18`) for Python, and `NODE_VERSION` > `.node-version` > `.nvmrc`
+(`24.24.0`) > `package.json` `engines.node` for Node.js. Explicit
+`PYTHON_VERSION` / `NODE_VERSION` env vars are optional when `.python-version`
+and `.nvmrc` are present (with no `.node-version` override), though setting them
+explicitly pins the dashboard configuration with highest precedence.
 
 To ensure Render installs from the audited `theme/static_src/package-lock.json`
 instead of running `npm install` via `manage.py tailwind install`, align the
