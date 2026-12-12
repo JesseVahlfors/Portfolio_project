@@ -27,7 +27,7 @@ reader and Huffman tree builder, checks the output budget before each
 decoded byte, and rejects incomplete streams or mismatched symbol counts.
 The compression form keeps its 250 KiB text limit.
 
-The JSON demo accepts up to 1 MiB of pasted UTF-8 text or a 5 MiB UTF-8
+The JSON demo accepts up to 512 KiB of pasted UTF-8 text or a 512 KiB UTF-8
 `.json` upload (case-insensitive). File size is checked before reading the
 uploaded file into the parser. Django processes the multipart request
 before this check. The parser accepts up to 20 nested containers, counting

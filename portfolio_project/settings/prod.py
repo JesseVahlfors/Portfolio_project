@@ -46,7 +46,6 @@ SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=False)
 DATABASES = {"default": dj_database_url.config(conn_max_age=600, ssl_require=True)}
 
 # AWS / S3 storage (Backblaze B2 via S3 compatible endpoint)
-DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
 AWS_ACCESS_KEY_ID = os.getenv("B2_APPLICATION_KEY_ID")
 AWS_SECRET_ACCESS_KEY = os.getenv("B2_APPLICATION_KEY")
 AWS_STORAGE_BUCKET_NAME = os.getenv("B2_BUCKET_NAME")

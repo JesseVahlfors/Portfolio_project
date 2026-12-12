@@ -245,6 +245,11 @@ def parse_url():
     return reverse("parse_json")
 
 
+def test_json_demo_limits_are_bounded_to_512_kib():
+    assert MAX_PASTED_JSON_BYTES == 512 * 1024
+    assert MAX_JSON_FILE_BYTES == 512 * 1024
+
+
 @pytest.mark.parametrize("extra_bytes", [0, 1])
 def test_parse_pasted_utf8_byte_boundary(client, parse_url, extra_bytes):
     raw_json = '["' + "é" * ((MAX_PASTED_JSON_BYTES - 4) // 2) + "x" * extra_bytes + '"]'
@@ -254,7 +259,7 @@ def test_parse_pasted_utf8_byte_boundary(client, parse_url, extra_bytes):
 
     if extra_bytes:
         assert response.status_code == 400
-        assert response.json() == {"status": "error", "message": "Pasted JSON is too large (max 1 MiB)."}
+        assert response.json() == {"status": "error", "message": "Pasted JSON is too large (max 512 KiB)."}
     else:
         assert response.status_code == 200
         assert response.json() == {"status": "success", "data": [raw_json[2:-2]]}
@@ -269,10 +274,27 @@ def test_parse_json_file_size_boundary(client, parse_url, extra_bytes):
 
     if extra_bytes:
         assert response.status_code == 400
-        assert response.json() == {"status": "error", "message": "JSON file is too large (max 5 MiB)."}
+        assert response.json() == {"status": "error", "message": "JSON file is too large (max 512 KiB)."}
     else:
         assert response.status_code == 200
         assert response.json() == {"status": "success", "data": []}
+
+
+def test_parse_rejects_former_1mib_paste_and_accepts_normal_json(client, parse_url):
+    ok_response = client.post(parse_url, {"json_input": '{"ok": [1, true, null]}'})
+    assert ok_response.status_code == 200
+    assert ok_response.json() == {"status": "success", "data": {"ok": [1, True, None]}}
+
+    over_paste = "[" + "0," * (512 * 1024 // 2) + "0]"
+    assert len(over_paste.encode("utf-8")) > MAX_PASTED_JSON_BYTES
+    paste_response = client.post(parse_url, {"json_input": over_paste})
+    assert paste_response.status_code == 400
+    assert paste_response.json() == {"status": "error", "message": "Pasted JSON is too large (max 512 KiB)."}
+
+    over_upload = SimpleUploadedFile("dense.json", b"[" + b"0," * (512 * 1024 // 2) + b"0]")
+    upload_response = client.post(parse_url, {"json_file": over_upload})
+    assert upload_response.status_code == 400
+    assert upload_response.json() == {"status": "error", "message": "JSON file is too large (max 512 KiB)."}
 
 
 @pytest.mark.parametrize(

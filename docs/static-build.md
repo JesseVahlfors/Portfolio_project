@@ -57,3 +57,26 @@ reports zero vulnerabilities:
   to `6.1.6` deduped with `tailwindcss` and `postcss-nested`, clearing
   `GHSA-rj75-hqrm-r3gf` while producing byte-identical CSS. Recheck and remove
   the override when `@tailwindcss/typography` adopts a patched parser directly.
+
+## Render build and runtime parity
+
+Render's descending runtime precedence is `PYTHON_VERSION` > `.python-version`
+(`3.13.18`) for Python, and `NODE_VERSION` > `.node-version` > `.nvmrc`
+(`24.24.0`) > `package.json` `engines.node` for Node.js. Explicit
+`PYTHON_VERSION` / `NODE_VERSION` env vars are optional when `.python-version`
+and `.nvmrc` are present (with no `.node-version` override), though setting them
+explicitly pins the dashboard configuration with highest precedence.
+
+To ensure Render installs from the audited `theme/static_src/package-lock.json`
+instead of running `npm install` via `manage.py tailwind install`, align the
+Render build command to:
+
+```sh
+pip3 install -r requirements.txt &&
+npm ci --include=dev --prefix theme/static_src &&
+npm run build --prefix theme/static_src &&
+python manage.py collectstatic --noinput
+```
+
+Verify the actual Python and Node.js versions printed in Render's deploy logs
+match `.python-version` and `.nvmrc` before completing release smoke checks.

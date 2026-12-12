@@ -262,7 +262,7 @@ def test_superseded_file_stays_when_referenced_by_a_project(profile):
         (lambda: b"bad data", "invalid_image"),
         (lambda: image_bytes("JPEG")[:-100], "invalid_image"),
         (lambda: image_bytes("GIF"), "invalid_image"),
-        (mpo_bytes, "invalid_image"),
+        (mpo_bytes, "mpo_image"),
         (lambda: image_bytes() + b"x" * MAX_IMAGE_BYTES, "image_size"),
         (lambda: image_bytes(size=(4097, 1)), "image_dimensions"),
         (lambda: image_bytes(size=(1, 4097)), "image_dimensions"),
@@ -274,6 +274,33 @@ def test_upload_limits_on_model_saves(model, field, data, payload, code):
     with pytest.raises(ValidationError) as error:
         instance.save()
     assert error.value.error_dict[field][0].code == code
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("model", "field", "data"),
+    [(Profile, "profile_image", PROFILE_DATA), (Project, "image", PROJECT_DATA)],
+)
+def test_mpo_upload_explains_standard_jpeg_export(model, field, data):
+    expected_message = "This JPEG contains multiple pictures. Export a standard JPEG."
+    upload_file = SimpleUploadedFile("photo.jpg", mpo_bytes(), content_type="image/jpeg")
+
+    instance = model(**data, **{field: upload_file})
+    with pytest.raises(ValidationError) as error:
+        instance.save()
+    field_error = error.value.error_dict[field][0]
+    assert field_error.code == "mpo_image"
+    assert field_error.message == expected_message
+
+    form_class = modelform_factory(model, fields=[*data, field])
+    form = form_class(
+        data=data,
+        files={field: SimpleUploadedFile("photo.jpg", mpo_bytes(), content_type="image/jpeg")},
+    )
+    assert not form.is_valid()
+    form_error = form.errors.as_data()[field][0]
+    assert form_error.code == "mpo_image"
+    assert form_error.message == expected_message
 
 
 @pytest.mark.django_db

@@ -34,6 +34,11 @@ def open_validated_image(upload):
     try:
         try:
             with Image.open(BytesIO(data), formats=list(IMAGE_EXTENSIONS)) as probe:
+                if probe.format == "MPO":
+                    raise ValidationError(
+                        "This JPEG contains multiple pictures. Export a standard JPEG.",
+                        code="mpo_image",
+                    )
                 if probe.format not in IMAGE_EXTENSIONS:
                     raise ValueError(f"Unsupported image format: {probe.format}")
                 if max(probe.size) > MAX_IMAGE_DIMENSION:

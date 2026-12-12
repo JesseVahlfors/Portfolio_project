@@ -7,8 +7,8 @@ from home.models import Profile
 from .services import parse
 from .services.scanner import MAX_DEPTH, JSONDepthError
 
-MAX_PASTED_JSON_BYTES = 1024 * 1024
-MAX_JSON_FILE_BYTES = 5 * 1024 * 1024
+MAX_PASTED_JSON_BYTES = 512 * 1024
+MAX_JSON_FILE_BYTES = 512 * 1024
 
 
 class ParserDemoView(TemplateView):
@@ -33,7 +33,7 @@ class ParseJSONAjaxView(View):
                 if not json_file.name.lower().endswith(".json"):
                     return bad_request("Please upload a .json file.")
                 if json_file.size > MAX_JSON_FILE_BYTES:
-                    return bad_request("JSON file is too large (max 5 MiB).")
+                    return bad_request("JSON file is too large (max 512 KiB).")
                 json_str = json_file.read().decode("utf-8")
             elif raw_json:
                 # The character count avoids encoding inputs already over the limit.
@@ -41,7 +41,7 @@ class ParseJSONAjaxView(View):
                     len(raw_json) > MAX_PASTED_JSON_BYTES
                     or len(raw_json.encode("utf-8")) > MAX_PASTED_JSON_BYTES
                 ):
-                    return bad_request("Pasted JSON is too large (max 1 MiB).")
+                    return bad_request("Pasted JSON is too large (max 512 KiB).")
                 json_str = raw_json
             else:
                 return bad_request("Please paste JSON or upload a .json file.")
@@ -52,7 +52,7 @@ class ParseJSONAjaxView(View):
                 json_dumps_params={"allow_nan": False},
             )
         except RequestDataTooBig:
-            return bad_request("Request is too large. Paste up to 1 MiB or upload up to 5 MiB.")
+            return bad_request("Request is too large. Paste or upload up to 512 KiB.")
         except UnicodeDecodeError:
             return bad_request("JSON files must use UTF-8 encoding.")
         except JSONDepthError:
