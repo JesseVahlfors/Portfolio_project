@@ -2,6 +2,8 @@ import pytest
 import base64
 from django.urls import reverse
 
+from compression_demo.views import MAX_TEXTAREA_BYTES
+
 pytestmark = pytest.mark.django_db
 
 def test_demo__page_loads(client):
@@ -30,11 +32,18 @@ def _extract_textarea_value(html: str, textarea_id: str):
 
     return html[content_start:content_end].strip()
 
-def test_roundtrip_compress_then_decompress(client):
+@pytest.mark.parametrize(
+    "original_text",
+    [
+        "Huffman coding is a data compression algorithm. It works best when the input contains "
+        "repeated patterns. Huffman coding, Huffman coding, Huffman coding!",
+        "éÅæøñüßä" * (MAX_TEXTAREA_BYTES // 16),
+    ],
+    ids=["ordinary-text", "maximum-utf8-input"],
+)
+def test_roundtrip_compress_then_decompress(client, original_text):
     compress_url = reverse("compress")
     decompress_url = reverse("decompress")
-
-    original_text = "Huffman coding is a data compression algorithm. It works best when the input contains repeated patterns. Huffman coding, Huffman coding, Huffman coding!"  
 
     # Compress (HTTP)
     compress_response = client.post(compress_url, {"input_text": original_text})

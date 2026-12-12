@@ -1,6 +1,13 @@
 from enum import StrEnum, auto
 from typing import Any, List
 
+MAX_DEPTH = 20
+
+
+class JSONDepthError(ValueError):
+    """The input exceeds the JSON container nesting limit."""
+
+
 class TokenType(StrEnum): 
     STRING = auto()
     NUMBER = auto()
@@ -36,10 +43,9 @@ class Scanner:
        
 
     def increase_depth(self):
-        MAX_DEPTH = 20
         self.current_depth += 1
-        if self.current_depth >= MAX_DEPTH:
-            raise Exception(f"Invalid JSON: Maximum depth exceeded. Maximum depth is 20. Current depth is at {self.current_depth} at line {self.line} and index {self.current_position}, token type: {self.tokens[self.current_position].token_type}")
+        if self.current_depth > MAX_DEPTH:
+            raise JSONDepthError(f"Invalid JSON: Maximum depth exceeded. Maximum depth is {MAX_DEPTH}. Current depth is at {self.current_depth} at line {self.line} and index {self.current_position}, token type: {self.tokens[self.current_position].token_type}")
 
     def decrease_depth(self):
         self.current_depth -= 1
@@ -189,9 +195,9 @@ class Scanner:
     
     def add_keyword(self):
         # Get the keyword
-        value = self.json_string[self.current_position - 1] # start with the first character
         while not self.is_at_end() and self.peek().isalnum():
-            value += self.advance()
+            self.advance()
+        value = self.json_string[self.start:self.current_position]
 
         # Check if it is valid
         keywords = {"true": True, "false": False, "null": None}    

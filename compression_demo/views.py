@@ -1,13 +1,19 @@
 import base64
-from django.shortcuts import render
-from compression_tool.compressor import compress
-from compression_tool.decompressor import decompress
-from django.views.generic import TemplateView
-from django.views.decorators.http import require_POST
-from home.models import Profile
 from binascii import Error as BinasciiError
 
+from compression_tool.compressor import compress
+from django.core.exceptions import RequestDataTooBig
+from django.shortcuts import render
+from django.views.decorators.http import require_POST
+from django.views.generic import TemplateView
+
+from home.models import Profile
+
+from .decoder import OutputLimitExceeded, decompress_bounded
+
 MAX_TEXTAREA_BYTES = 250 * 1024 #250 kb
+MAX_ENCODED_BYTES = 400 * 1024
+MAX_DECOMPRESSED_BYTES = 1024 * 1024
 
 
 class CompressionDemoView(TemplateView):
@@ -72,35 +78,32 @@ def compress_action(request):
 
 @require_POST
 def decompress_action(request):
-    compressed_b64 = request.POST.get("compressed_b64", "")
-    decompress_url = "compression_demo/_decompress_results.html"
+    template = "compression_demo/_decompress_results.html"
 
-    if not compressed_b64 or not compressed_b64.strip():
-        return render(request, decompress_url, {
-        "decompressed_text": "",
-        "error": "Please paste compressed data.",
-        })
-    
+    def show_error(message):
+        return render(request, template, {"decompressed_text": "", "error": message})
+
+    try:
+        compressed_b64 = request.POST.get("compressed_b64", "")
+    except RequestDataTooBig:
+        return show_error("Compressed input is too long (max 400 KiB).")
+
+    # Valid base64 is ASCII, so its character count is its byte count.
+    if len(compressed_b64) > MAX_ENCODED_BYTES:
+        return show_error("Compressed input is too long (max 400 KiB).")
+    if not compressed_b64.strip():
+        return show_error("Please paste compressed data.")
+
     try:
         compressed_bytes = base64.b64decode(compressed_b64, validate=True)
     except (BinasciiError, ValueError):
-        return render(request, decompress_url, {
-            "decompressed_text": "",
-            "error": "Invalid base64 input."
-        })
-    
+        return show_error("Invalid base64 input.")
+
     try:
-        raw = decompress(compressed_bytes)
-    except Exception:
-        return render(request, decompress_url, {
-            "decompressed_text": "",
-            "error": "That data doesn't look like a valid JV compressed payload."
-        })
+        raw = decompress_bounded(compressed_bytes, MAX_DECOMPRESSED_BYTES)
+    except OutputLimitExceeded:
+        return show_error("Decompressed output is too large (max 1 MiB).")
+    except ValueError:
+        return show_error("That data doesn't look like a valid JV compressed payload.")
 
-    text = raw.decode("utf-8", errors="replace")
-
-    return render(request, decompress_url, {
-            "decompressed_text": text,
-            "error": "",
-        })
-
+    return render(request, template, {"decompressed_text": raw.decode("utf-8", errors="replace")})

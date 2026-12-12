@@ -1,8 +1,15 @@
-from django.test import TestCase
-from json_parser.services.json_parser import parse
-import os
 import json
+import os
 from pathlib import Path
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.urls import reverse
+
+from json_parser.services.json_parser import parse
+from json_parser.services.scanner import JSONDepthError, MAX_DEPTH
+from json_parser.views import MAX_JSON_FILE_BYTES, MAX_PASTED_JSON_BYTES
 
 # Create your tests here.
 class JsonParserTestCase(TestCase):
@@ -62,10 +69,10 @@ class JsonParserTestCase(TestCase):
         self.assertTrue("Invalid JSON: Illegal backslash escape x at line 1." in str(context.exception))
 
     def test_deeply_nested_arrays(self):
-        json_string = '[[[[[[[[[[[[[[[[[[[["Too deep"]]]]]]]]]]]]]]]]]]]]'
-        with self.assertRaises(Exception) as context:
+        json_string = "[" * (MAX_DEPTH + 1) + '"Too deep"' + "]" * (MAX_DEPTH + 1)
+        with self.assertRaises(JSONDepthError) as context:
             parse(json_string)
-        self.assertTrue("Maximum depth exceeded. Maximum depth is 20. Current depth is at 20 at line 1 and index 19, token type: lbracket" in str(context.exception))
+        self.assertIn("Maximum depth exceeded. Maximum depth is 20.", str(context.exception))
     
     def test_deeply_nested_objects(self):
         json_string = '{"a":' * 21 + 'null' + '}' * 21
@@ -207,13 +214,106 @@ class JsonParserTestCase(TestCase):
 
                 print(f"Testing {filename}...")
                     
-                if "fail" in filename:
+                # The upstream depth fixture has exactly 20 levels, which this demo allows.
+                if "fail" in filename and filename != "fail18.json":
                     with self.assertRaises(Exception):
                         parse(json_string)
                 else:
                     expected = json.loads(json_string)
                     result = parse(json_string)
                     self.assertEqual(result, expected)
-                   
 
- 
+
+@pytest.mark.parametrize("open_container, close_container", [("[", "]"), ('{"x":', "}")])
+def test_parser_allows_exactly_twenty_levels(open_container, close_container):
+    empty = "[]" if open_container == "[" else "{}"
+    permitted = open_container * (MAX_DEPTH - 1) + empty + close_container * (MAX_DEPTH - 1)
+
+    parse(permitted)
+    with pytest.raises(JSONDepthError):
+        parse(open_container + permitted + close_container)
+
+
+def test_parser_does_not_count_sibling_empty_containers_as_nesting():
+    value = ([{}, []] * MAX_DEPTH) + [{"tail": [1]}]
+
+    assert parse(json.dumps(value)) == value
+
+
+@pytest.fixture
+def parse_url():
+    return reverse("parse_json")
+
+
+@pytest.mark.parametrize("extra_bytes", [0, 1])
+def test_parse_pasted_utf8_byte_boundary(client, parse_url, extra_bytes):
+    raw_json = '["' + "é" * ((MAX_PASTED_JSON_BYTES - 4) // 2) + "x" * extra_bytes + '"]'
+    assert len(raw_json.encode("utf-8")) == MAX_PASTED_JSON_BYTES + extra_bytes
+
+    response = client.post(parse_url, {"json_input": raw_json})
+
+    if extra_bytes:
+        assert response.status_code == 400
+        assert response.json() == {"status": "error", "message": "Pasted JSON is too large (max 1 MiB)."}
+    else:
+        assert response.status_code == 200
+        assert response.json() == {"status": "success", "data": [raw_json[2:-2]]}
+
+
+@pytest.mark.parametrize("extra_bytes", [0, 1])
+def test_parse_json_file_size_boundary(client, parse_url, extra_bytes):
+    content = b"[]" + b" " * (MAX_JSON_FILE_BYTES - 2 + extra_bytes)
+    upload = SimpleUploadedFile("demo.JSON", content)
+
+    response = client.post(parse_url, {"json_file": upload})
+
+    if extra_bytes:
+        assert response.status_code == 400
+        assert response.json() == {"status": "error", "message": "JSON file is too large (max 5 MiB)."}
+    else:
+        assert response.status_code == 200
+        assert response.json() == {"status": "success", "data": []}
+
+
+@pytest.mark.parametrize(
+    "name, content, message",
+    [
+        ("demo.txt", b"[]", "Please upload a .json file."),
+        ("demo.json", b"[\xff]", "JSON files must use UTF-8 encoding."),
+        ("demo.json", b"", "Unable to parse the JSON input."),
+    ],
+)
+def test_parse_rejects_unusable_file(client, parse_url, name, content, message):
+    response = client.post(parse_url, {"json_file": SimpleUploadedFile(name, content)})
+
+    assert response.status_code == 400
+    assert response.json() == {"status": "error", "message": message}
+
+
+def test_parse_returns_depth_error(client, parse_url):
+    raw_json = "[" * (MAX_DEPTH + 1) + "]" * (MAX_DEPTH + 1)
+
+    response = client.post(parse_url, {"json_input": raw_json})
+
+    assert response.status_code == 400
+    assert response.json() == {"status": "error", "message": "JSON nesting is too deep (max 20 levels)."}
+
+
+@pytest.mark.parametrize("raw_json", ["[privateKeyword]", "[1 2]", '{"x":', "[1e999]"])
+def test_parse_errors_do_not_expose_diagnostics(client, parse_url, raw_json):
+    response = client.post(parse_url, {"json_input": raw_json})
+
+    assert response.status_code == 400
+    assert response.json() == {"status": "error", "message": "Unable to parse the JSON input."}
+
+
+def test_parse_sanitizes_unexpected_exceptions(client, parse_url, monkeypatch):
+    def fail(_):
+        raise RuntimeError("private diagnostic")
+
+    monkeypatch.setattr("json_parser.views.parse", fail)
+
+    response = client.post(parse_url, {"json_input": "{}"})
+
+    assert response.status_code == 400
+    assert response.json() == {"status": "error", "message": "Unable to parse the JSON input."}
