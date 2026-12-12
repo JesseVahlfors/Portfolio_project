@@ -27,6 +27,13 @@ def image_bytes(format="PNG", size=(600, 300), color="blue"):
     return buffer.getvalue()
 
 
+def mpo_bytes():
+    buffer = BytesIO()
+    with Image.new("RGB", (4, 4)) as image:
+        image.save(buffer, "MPO", save_all=True, append_images=[image])
+    return buffer.getvalue()
+
+
 def upload(color="green"):
     return SimpleUploadedFile("portrait.png", image_bytes(color=color))
 
@@ -255,11 +262,12 @@ def test_superseded_file_stays_when_referenced_by_a_project(profile):
         (lambda: b"bad data", "invalid_image"),
         (lambda: image_bytes("JPEG")[:-100], "invalid_image"),
         (lambda: image_bytes("GIF"), "invalid_image"),
+        (mpo_bytes, "invalid_image"),
         (lambda: image_bytes() + b"x" * MAX_IMAGE_BYTES, "image_size"),
         (lambda: image_bytes(size=(4097, 1)), "image_dimensions"),
         (lambda: image_bytes(size=(1, 4097)), "image_dimensions"),
     ],
-    ids=["invalid", "corrupt", "gif", "bytes", "width", "height"],
+    ids=["invalid", "corrupt", "gif", "mpo", "bytes", "width", "height"],
 )
 def test_upload_limits_on_model_saves(model, field, data, payload, code):
     instance = model(**data, **{field: SimpleUploadedFile("image.png", payload())})

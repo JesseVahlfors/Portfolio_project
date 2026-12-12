@@ -34,6 +34,8 @@ def open_validated_image(upload):
     try:
         try:
             with Image.open(BytesIO(data), formats=list(IMAGE_EXTENSIONS)) as probe:
+                if probe.format not in IMAGE_EXTENSIONS:
+                    raise ValueError(f"Unsupported image format: {probe.format}")
                 if max(probe.size) > MAX_IMAGE_DIMENSION:
                     raise ValidationError(
                         "Images must be at most 4096 × 4096 pixels.",
