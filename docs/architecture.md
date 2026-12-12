@@ -18,6 +18,22 @@ verification](../readme.md#installation) for the development workflow and
   swaps the returned form fragment. Server-side validation, reCAPTCHA and
   email delivery sit behind the contact view.
 
+## Public demo limits
+
+The compression demo accepts up to 400 KiB of base64 input and emits up to
+1 MiB of decompressed bytes. The pinned jv-compression-tool decoder buffers
+the whole result and has no output limit. The demo reuses its JV header
+reader and Huffman tree builder, checks the output budget before each
+decoded byte, and rejects incomplete streams or mismatched symbol counts.
+The compression form keeps its 250 KiB text limit.
+
+The JSON demo accepts up to 1 MiB of pasted UTF-8 text or a 5 MiB UTF-8
+`.json` upload (case-insensitive). File size is checked before reading the
+uploaded file into the parser. Django processes the multipart request
+before this check. The parser accepts up to 20 nested containers, counting
+the root container as level one. Input errors return HTTP 400 with a
+fixed message.
+
 ## Assets and settings
 
 - Tailwind compiles the theme CSS with Node.js. `collectstatic` gathers

@@ -20,9 +20,6 @@ def parse(json_string: str) -> JSONValue:
         scanner.increase_depth()
         obj = {}
         consume(scanner, TokenType.LBRACE)
-        if scanner.tokens[scanner.current_position].token_type == TokenType.RBRACE:
-            consume(scanner, TokenType.RBRACE)
-            return obj
         while scanner.tokens[scanner.current_position].token_type != TokenType.RBRACE:
             key = consume(scanner, TokenType.STRING).value
             consume(scanner, TokenType.COLON)
@@ -48,9 +45,6 @@ def parse(json_string: str) -> JSONValue:
         scanner.increase_depth()
         arr = []
         consume(scanner, TokenType.LBRACKET)
-        if scanner.tokens[scanner.current_position].token_type == TokenType.RBRACKET:
-            consume(scanner, TokenType.RBRACKET)
-            return arr
         while scanner.tokens[scanner.current_position].token_type != TokenType.RBRACKET:
             value = parse_value(scanner)
             arr.append(value)
@@ -58,6 +52,8 @@ def parse(json_string: str) -> JSONValue:
                 consume(scanner, TokenType.COMMA)
                 if scanner.tokens[scanner.current_position].token_type == TokenType.RBRACKET:
                     return error(scanner.tokens[scanner.current_position], "Unexpected trailing comma")
+            elif scanner.tokens[scanner.current_position].token_type != TokenType.RBRACKET:
+                return error(scanner.tokens[scanner.current_position], "Expected ',' or ']', but found something else.")
         consume(scanner, TokenType.RBRACKET)
         scanner.decrease_depth()
         return arr
