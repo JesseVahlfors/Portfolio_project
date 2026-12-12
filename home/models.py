@@ -1,16 +1,15 @@
 import logging
-from io import BytesIO
+from functools import partial
 
 import bleach
-from django.core.exceptions import ValidationError
-from django.core.files.base import ContentFile
-from django.db import models
+from django.db import models, router, transaction
 from django.urls import reverse
 from django.utils.text import slugify
-from PIL import Image, UnidentifiedImageError
 
-logger = logging.getLogger("django")
-logger.debug("This is a test debug message for file uploads.")
+from .profile_images import delete_image, prepare_profile_upload
+from .validators import validate_pending_image
+
+logger = logging.getLogger(__name__)
 
 
 class Profile(models.Model):
@@ -80,58 +79,118 @@ class Profile(models.Model):
         ]
         return bleach.clean(value, tags=allowed_tags)
 
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        profile = super().from_db(db, field_names, values)
+        if "profile_image" in field_names:
+            profile._loaded_image_name = profile.profile_image.name or ""
+        return profile
+
+    def refresh_from_db(self, using=None, fields=None, from_queryset=None):
+        if fields is not None:
+            fields = tuple(fields)
+        super().refresh_from_db(using, fields, from_queryset)
+        if (
+            fields is None or "profile_image" in fields
+        ) and "profile_image" not in self.get_deferred_fields():
+            self._loaded_image_name = self.profile_image.name or ""
+
     def clean(self):
-        # Custom validation for image type
-        if self.profile_image:
-            try:
-                # Check if the uploaded file is an image
-                img = Image.open(self.profile_image)
-                img.verify()  # Verifies if the file is a valid image
-            except (OSError, SyntaxError):
-                raise ValidationError("Invalid image file.")
+        validate_pending_image(self.profile_image)
 
-    def save(self, *args, **kwargs):
-
-        # Clean the HTML content
+    def save(
+        self, force_insert=False, force_update=False, using=None, update_fields=None
+    ):
         if self.bio:
             self.bio = self.clean_html(self.bio)
 
-        # Delete the old image file if a new one is uploaded
-        if self.pk and self.profile_image:
-            old_profile = Profile.objects.get(pk=self.pk)
-            if (
-                old_profile.profile_image
-                and old_profile.profile_image != self.profile_image
-            ) and old_profile.profile_image.storage.exists(
-                old_profile.profile_image.name
-            ):
-                old_profile.profile_image.storage.delete(old_profile.profile_image.name)
+        if update_fields is not None:
+            update_fields = frozenset(update_fields)
+        using = using or router.db_for_write(type(self), instance=self)
+        if (update_fields is not None and "profile_image" not in update_fields) or (
+            "profile_image" in self.get_deferred_fields()
+            and using == self._state.db
+            and not force_insert
+            and update_fields is None
+        ):
+            return super().save(
+                force_insert=force_insert,
+                force_update=force_update,
+                using=using,
+                update_fields=update_fields,
+            )
 
-        # Save the model instance
-        super().save(*args, **kwargs)
+        image = self.profile_image
+        upload = (
+            prepare_profile_upload(image) if image and not image._committed else None
+        )
+        objects = type(self)._base_manager.using(using)
+        with transaction.atomic(using=using):
+            previous_row = None
+            if self.pk is not None:
+                previous_row = (
+                    objects.select_for_update()
+                    .filter(pk=self.pk)
+                    .values_list("profile_image")
+                    .first()
+                )
+            previous_name = (previous_row[0] or "") if previous_row else ""
 
-        # Resize the image
-        if self.profile_image:
+            uploaded_name = None
             try:
-                with self.profile_image.storage.open(
-                    self.profile_image.name, "rb"
-                ) as f:
-                    img = Image.open(f)
-                    img.thumbnail((240, 240))
-
-                    # Save the resized image in memory
-                    buffer = BytesIO()
-                    img_format = img.format if img.format else "JPEG"
-                    img.save(buffer, format=img_format)
-
-                    # Overwrite the existing image in storage
-                    self.profile_image.storage.save(
-                        self.profile_image.name, ContentFile(buffer.getvalue())
+                if upload is not None:
+                    key, content = upload
+                    uploaded_name = image.storage.save(
+                        key, content, max_length=image.field.max_length
                     )
+                    self.profile_image = uploaded_name
+                elif (
+                    previous_row is not None
+                    and not self._state.adding
+                    and using == self._state.db
+                    and hasattr(self, "_loaded_image_name")
+                    and (image.name or "") == self._loaded_image_name
+                    and (image.name or "") != previous_name
+                ):
+                    # A copy edit on a stale instance must preserve the newer image.
+                    self.profile_image = previous_name
 
-            except (UnidentifiedImageError, OSError) as e:
-                # Handle the exception, log it, or ignore it during tests
-                logger.error(f"Error resizing image: {e}")
+                super().save(
+                    force_insert=force_insert,
+                    force_update=force_update,
+                    using=using,
+                    update_fields=update_fields,
+                )
+                new_name = self.profile_image.name or ""
+                if previous_name and previous_name != new_name:
+                    transaction.on_commit(
+                        partial(
+                            self._delete_superseded_image,
+                            image.storage,
+                            previous_name,
+                            using,
+                        ),
+                        using=using,
+                    )
+            except Exception:
+                # The atomic block has not committed. A fresh key is safe to
+                # remove here. Outer rollbacks are handled by orphan reporting.
+                self.profile_image = image
+                if uploaded_name:
+                    delete_image(image.storage, uploaded_name)
+                raise
+
+        self._loaded_image_name = new_name
+
+    @staticmethod
+    def _delete_superseded_image(storage, name, using):
+        try:
+            if not image_is_referenced(name, using):
+                delete_image(storage, name)
+        except Exception:
+            logger.exception(
+                "Could not check references to superseded profile image %s", name
+            )
 
     def __str__(self):
         return self.name
@@ -232,7 +291,17 @@ class Project(models.Model):
         ]
         return bleach.clean(value, tags=allowed_tags)
 
-    def save(self, *args, **kwargs):
+    def clean(self):
+        validate_pending_image(self.image)
+
+    def save(
+        self, force_insert=False, force_update=False, using=None, update_fields=None
+    ):
+        if update_fields is not None:
+            update_fields = frozenset(update_fields)
+        if update_fields is None or "image" in update_fields:
+            validate_pending_image(self.image)
+
         if self.detail_description:
             self.detail_description = self.clean_html(self.detail_description)
 
@@ -244,7 +313,20 @@ class Project(models.Model):
                 slug = f"{base_slug}-{counter}"
                 counter += 1
             self.slug = slug
-        super().save(*args, **kwargs)
+        super().save(
+            force_insert=force_insert,
+            force_update=force_update,
+            using=using,
+            update_fields=update_fields,
+        )
 
     def __str__(self):
         return self.title
+
+
+def image_is_referenced(name, using):
+    """Both image fields use the same default storage namespace."""
+    return (
+        Profile._base_manager.using(using).filter(profile_image=name).exists()
+        or Project._base_manager.using(using).filter(image=name).exists()
+    )
