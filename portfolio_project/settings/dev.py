@@ -30,7 +30,6 @@ DATABASES = {
 }
 
 # Media and storage - local filesystem for development
-DEFAULT_FILE_STORAGE = "django.core.files.storage.FileSystemStorage"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = os.path.join(BASE_DIR, "media")
 
@@ -38,14 +37,12 @@ STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
     },
+    # Use a simple staticfiles storage in development to avoid manifest
+    # lookup errors when the manifest is not built.
     "staticfiles": {
         "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
     },
 }
-
-# Use a simple staticfiles storage in development to avoid manifest
-# lookup errors when the manifest is not built.
-STATICFILES_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
 
 # Email settings for development
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"

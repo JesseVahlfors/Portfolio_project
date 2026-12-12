@@ -229,9 +229,125 @@ def verify_production_settings():
                 raise SystemExit(
                     f"Static storage mismatch: build uses {build_backend}, production uses {prod_backend}."
                 )
+            if settings.STORAGES["default"]["BACKEND"] != "storages.backends.s3boto3.S3Boto3Storage":
+                raise SystemExit("Production default storage must remain S3Boto3Storage.")
             print(f"Verified production settings and shared static storage backend: {prod_backend}.")
+
+
+def verify_settings_matrix():
+    if Path(".env").exists():
+        raise SystemExit("Run the settings matrix check in a clean checkout without .env.")
+
+    with TemporaryDirectory(prefix="portfolio-settings-matrix-") as work_dir:
+        repo_root = str(Path.cwd())
+        base_env = {
+            "PATH": os.environ.get("PATH", ""),
+            "PYTHONPATH": repo_root,
+            "AWS_EC2_METADATA_DISABLED": "true",
+            "AWS_CONFIG_FILE": str(Path(work_dir) / "aws-config"),
+            "AWS_SHARED_CREDENTIALS_FILE": str(Path(work_dir) / "aws-credentials"),
+            "BOTO_CONFIG": str(Path(work_dir) / "boto-config"),
+        }
+        if os.name == "nt" and "SYSTEMROOT" in os.environ:
+            base_env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+
+        prod_env = {
+            **base_env,
+            "DJANGO_SETTINGS_MODULE": "portfolio_project.settings.prod",
+            "SECRET_KEY": "synthetic-check-only:HF!pCb6+fw^3YgZ4GnrF@JjM$33Xy7jK84N*7F",
+            "DATABASE_URL": "postgres://synthetic:synthetic@127.0.0.1:1/synthetic",
+            "B2_APPLICATION_KEY_ID": "synthetic-key-id",
+            "B2_APPLICATION_KEY": "synthetic-key",
+            "B2_BUCKET_NAME": "synthetic-portfolio-check",
+            "TRUST_X_FORWARDED_PROTO": "True",
+            "SECURE_SSL_REDIRECT": "False",
+            "SECURE_HSTS_SECONDS": "7200",
+            "SECURE_HSTS_INCLUDE_SUBDOMAINS": "True",
+            "SECURE_HSTS_PRELOAD": "True",
+            "CSRF_TRUSTED_ORIGINS": (
+                "https://www.jessevahlfors.com,"
+                "https://portfolio-project-jn1z.onrender.com"
+            ),
+        }
+        prod_probe = """
+from unittest.mock import patch
+import django
+from django.test import Client
+
+no_network = AssertionError("The settings probe must not contact a service.")
+with (
+    patch("socket.getaddrinfo", side_effect=no_network),
+    patch("socket.socket.connect", side_effect=no_network),
+    patch("socket.socket.connect_ex", side_effect=no_network),
+    patch("django.db.backends.base.base.BaseDatabaseWrapper.ensure_connection", side_effect=no_network),
+):
+    django.setup()
+    from django.conf import settings
+    assert settings.SECURE_PROXY_SSL_HEADER == ("HTTP_X_FORWARDED_PROTO", "https")
+    assert settings.SECURE_SSL_REDIRECT is False
+    assert settings.SECURE_HSTS_SECONDS == 7200
+    assert settings.SECURE_HSTS_INCLUDE_SUBDOMAINS is True
+    assert settings.SECURE_HSTS_PRELOAD is True
+    assert settings.CSRF_TRUSTED_ORIGINS == [
+        "https://www.jessevahlfors.com",
+        "https://portfolio-project-jn1z.onrender.com",
+    ]
+    response = Client(HTTP_HOST="www.jessevahlfors.com").get(
+        "/admin/login/", HTTP_X_FORWARDED_PROTO="https"
+    )
+    assert response.status_code == 200
+    assert response["Strict-Transport-Security"] == "max-age=7200; includeSubDomains; preload"
+"""
+        subprocess.run(
+            [sys.executable, "-c", prod_probe],
+            cwd=repo_root,
+            env=prod_env,
+            check=True,
+        )
+
+        dev_env = {
+            **base_env,
+            "DJANGO_SETTINGS_MODULE": "portfolio_project.settings.dev",
+            "DEBUG": "True",
+            "DATABASE_NAME": "synthetic_dev",
+            "DATABASE_USER": "synthetic_dev",
+            "DATABASE_PASSWORD": "synthetic-password",
+            "DATABASE_HOST": "127.0.0.1",
+            "DATABASE_PORT": "1",
+        }
+        dev_probe = """
+from unittest.mock import patch
+import django
+from django.core.management import call_command
+from django.urls import get_resolver, reverse
+
+no_network = AssertionError("The dev settings probe must not contact a service.")
+with (
+    patch("socket.getaddrinfo", side_effect=no_network),
+    patch("socket.socket.connect", side_effect=no_network),
+    patch("socket.socket.connect_ex", side_effect=no_network),
+    patch("django.db.backends.base.base.BaseDatabaseWrapper.ensure_connection", side_effect=no_network),
+):
+    django.setup()
+    from django.conf import settings
+    assert settings.DEBUG is True
+    assert "debug_toolbar" in settings.INSTALLED_APPS
+    assert "django_browser_reload" in settings.INSTALLED_APPS
+    call_command("check", "--fail-level", "WARNING")
+    assert {"djdt", "django_browser_reload"} <= set(get_resolver().namespace_dict)
+    assert reverse("djdt:render_panel").startswith("/__debug__/")
+    assert reverse("django_browser_reload:events") == "/__reload__/events/"
+"""
+        subprocess.run(
+            [sys.executable, "-c", dev_probe],
+            cwd=work_dir,
+            env=dev_env,
+            check=True,
+        )
+    print("Verified production env overrides and DEBUG=True development settings.")
 
 
 if __name__ == "__main__":
     verify_outputs()
     verify_production_settings()
+    verify_settings_matrix()
