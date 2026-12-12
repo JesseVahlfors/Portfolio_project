@@ -20,6 +20,28 @@ ALLOWED_HOSTS = env.list(
     default=["portfolio-project-jn1z.onrender.com", "www.jessevahlfors.com"],
 )
 
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "same-origin"
+CSRF_TRUSTED_ORIGINS = env.list(
+    "CSRF_TRUSTED_ORIGINS", default=["https://www.jessevahlfors.com"]
+)
+
+# Enable trust only after verifying that all ingress paths replace
+# X-Forwarded-Proto and that untrusted callers cannot reach Gunicorn directly.
+# See deployment_checklist.md for the Render release gate.
+SECURE_PROXY_SSL_HEADER = (
+    ("HTTP_X_FORWARDED_PROTO", "https")
+    if env.bool("TRUST_X_FORWARDED_PROTO", default=False)
+    else None
+)
+SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)
+SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=3600)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=False)
+SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=False)
+
 # Database: use dj-database-url for Render-style DATABASE_URL
 DATABASES = {"default": dj_database_url.config(conn_max_age=600, ssl_require=True)}
 
