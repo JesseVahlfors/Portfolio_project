@@ -40,3 +40,30 @@ with synthetic values and blocked service connections. CI reports coverage and
 also checks migration drift, workflow regressions, lint and governed docs.
 Live storage, SMTP, reCAPTCHA and deployment behavior are verified separately
 under the applicable release authorization.
+
+## Image uploads
+
+New Profile and Project image uploads accept JPEG, PNG and WebP up to 5 MiB
+and 4096 × 4096 pixels. For ORM writes, assign an uploaded file to the image
+field and save the model. The admin validates uploads on the image field.
+Existing image references require no storage access on copy edits.
+
+The Profile save writes a thumbnail at a fresh storage key and saves the name
+returned by storage. Superseded files are removed after the database commits,
+if neither model references them. Delete errors are logged with the object key.
+Profile image changes do not require a database migration or backfill.
+
+File storage is outside the database transaction. A database write error
+during the Profile save triggers an attempt to delete the newly written key.
+A later rollback or commit failure, a process interruption, or a storage write
+that fails after creating an object can leave an unreferenced upload. The prior
+image stays available after a rollback. Refresh the model instance before
+retrying after an outer rollback because Django does not restore model fields.
+
+Use `python manage.py list_orphaned_profile_uploads` with the intended database
+and media storage to list unreferenced objects under `profile_images/uploads/`.
+It only reports keys. Before removing any reported object or retrying a failed
+deletion from the logs, pause and drain image writes, then confirm that neither
+Profile nor Project references the exact key. This avoids mistaking an in-flight
+upload for an orphan. Legacy objects outside that prefix are excluded from the
+report.
