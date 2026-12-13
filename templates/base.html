@@ -54,14 +54,14 @@
             <img
               class="w-10 h-10 lg:w-14 lg:h-14 rounded-full"
               src="{{ profile.profile_image.url }}"
-              alt="{{ profile.name }}"
+              alt="{{ profile_name }}"
             />
             {% endif %}
             <a
               href="{% url 'home/main_page' %}"
               class="text-lg md:text-xl font-bold uppercase tracking-wide hover:text-navy-blue"
             >
-              {{ profile.name|default:"My Name" }}
+              {{ profile_name|default:"My Name" }}
             </a>
           </div>
 
@@ -159,10 +159,12 @@
     <!-- ================= FOOTER ================= -->
     <footer class="bg-black text-white px-5">
       <div class="py-8 md:px-6 md:flex md:justify-between">
+        {% if github_url or linkedin_url %}
         <div class="pb-12 md:pb-0 md:order-2">
           <h2 class="pb-5 text-xl font-bold">SOCIAL</h2>
           <div class="flex gap-5">
-            <a aria-label="Github link" href="{{ profile.github }}">
+            {% if github_url %}
+            <a aria-label="Github link" href="{{ github_url }}">
               <svg
                 width="36"
                 height="36"
@@ -220,7 +222,9 @@
                 />
               </svg>
             </a>
-            <a aria-label="LinkedIn link" href="{{ profile.linkedin }}">
+            {% endif %}
+            {% if linkedin_url %}
+            <a aria-label="LinkedIn link" href="{{ linkedin_url }}">
               <svg
                 width="36"
                 height="36"
@@ -236,13 +240,21 @@
                 />
               </svg>
             </a>
+            {% endif %}
           </div>
         </div>
+        {% endif %}
 
+        {% if profile_name or profile_intro %}
         <div class="md:order-1 md:w-2/5">
-          <h2 class="pb-5 text-xl font-bold">{{ profile.name }}</h2>
-          <p class="text-sm">{{ profile.introduction }}</p>
+          {% if profile_name %}
+          <h2 class="pb-5 text-xl font-bold">{{ profile_name }}</h2>
+          {% endif %}
+          {% if profile_intro %}
+          <p class="text-sm">{{ profile_intro }}</p>
+          {% endif %}
         </div>
+        {% endif %}
       </div>
 
       <div
@@ -255,8 +267,8 @@
           >'s Dopefolio
         </p>
         <p class="text-center text-xs">
-          &copy; 2025 Made by
-          <span class="underline font-semibold">Jesse Vahlfors</span>
+          &copy; {% now "Y" %}{% if profile_name %} Made by
+          <span class="underline font-semibold">{{ profile_name }}</span>{% endif %}
         </p>
       </div>
     </footer>

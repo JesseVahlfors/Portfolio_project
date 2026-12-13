@@ -10,41 +10,41 @@ from django.views.generic import DetailView, ListView, TemplateView
 
 from .forms import ContactForm
 from .markdown import render_markdown_plain_text
-from .models import Profile, Project
+from .models import Project
+from .public_context import PublicContentMixin
 
 logger = logging.getLogger(__name__)
 
 
-class MainView(TemplateView):
+class MainView(PublicContentMixin, TemplateView):
     template_name = "home/main_page.html"
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["profile"] = Profile.objects.first()
+        profile = context["profile"]
+        if profile:
+            context["hero_headline"] = (profile.hero_headline or "").strip()
+            context["about_me_intro"] = (profile.about_me_intro or "").strip()
+            context["public_email"] = (profile.email or "").strip()
+            context["skills"] = [
+                skill.strip() for skill in (profile.skills or "").split(",") if skill.strip()
+            ]
         context["projects"] = Project.objects.filter(is_featured=True).order_by(
             "-date_completed", "-pk"
         )[:3]
-        if Profile.objects.first() and Profile.objects.first().skills:
-            context["skills"] = Profile.objects.first().skills.split(",")
         context["is_main_page"] = True
         context["form"] = ContactForm()
         context["RECAPTCHA_PUBLIC_KEY"] = settings.RECAPTCHA_PUBLIC_KEY
         return context
 
 
-class ProjectsView(ListView):
+class ProjectsView(PublicContentMixin, ListView):
     model = Project
     template_name = "home/project_list.html"
     context_object_name = "projects"
     ordering = ["-date_completed", "-pk"]
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["profile"] = Profile.objects.first()
-        return context
-
-
-class ProjectDetailView(DetailView):
+class ProjectDetailView(PublicContentMixin, DetailView):
     model = Project
     template_name = "home/project_detail.html"
     context_object_name = "project"
@@ -54,7 +54,6 @@ class ProjectDetailView(DetailView):
         project = context["project"]
         description = render_markdown_plain_text(project.detail_description)
         context["meta_description"] = description or project.title
-        context["profile"] = Profile.objects.first()
         context["is_main_page"] = False
 
         skills = project.skills

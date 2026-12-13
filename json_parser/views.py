@@ -2,7 +2,7 @@ from django.core.exceptions import RequestDataTooBig
 from django.http import JsonResponse
 from django.views.generic import TemplateView, View
 
-from home.models import Profile
+from home.public_context import PublicContentMixin
 
 from .services import parse
 from .services.scanner import MAX_DEPTH, JSONDepthError
@@ -11,13 +11,8 @@ MAX_PASTED_JSON_BYTES = 512 * 1024
 MAX_JSON_FILE_BYTES = 512 * 1024
 
 
-class ParserDemoView(TemplateView):
+class ParserDemoView(PublicContentMixin, TemplateView):
     template_name = 'json_parser/json_parser.html'
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["profile"] = Profile.objects.first()
-        return context
 
 
 class ParseJSONAjaxView(View):

@@ -8,13 +8,15 @@
     class="relative w-full min-h-[calc(100svh-4rem)] pt-16 bg-main_bg bg-cover bg-center flex flex-col items-center justify-center"
   >
     <!-- Social sidebar (desktop only) -->
+    {% if github_url or linkedin_url %}
     <div
       class="hidden absolute top-1/2 left-0 lg:flex flex-col p-2 bg-white shadow-[0px_7px_29px_0px] shadow-amber-800/30 rounded-lg transform -translate-y-1/2"
     >
+      {% if github_url %}
       <a
         aria-label="Github link"
         class="hover:bg-navy-blue/30 p-2 rounded-md"
-        href="{{ profile.github|default:'#' }}"
+        href="{{ github_url }}"
       >
         <!-- GitHub -->
         <svg
@@ -75,10 +77,12 @@
         </svg>
       </a>
 
+      {% endif %}
+      {% if linkedin_url %}
       <a
         aria-label="Linked in link"
         class="hover:bg-navy-blue/30 p-2 rounded-md"
-        href="{{ profile.linkedin|default:'#' }}"
+        href="{{ linkedin_url }}"
       >
         <!-- LinkedIn SVG -->
         <svg
@@ -96,18 +100,22 @@
           />
         </svg>
       </a>
+      {% endif %}
     </div>
+    {% endif %}
 
     <!-- Hero content -->
     <div class="flex items-center flex-col gap-8 md:gap-4 lg:gap-8 md:mx-14">
       <h1 class="text-4xl lg:text-5xl text-center font-bold px-8 uppercase">
-        Hey, I'm {{ profile.name }}
+        {% if not profile_name %}Welcome to my portfolio{% elif hero_headline %}{{ hero_headline }}{% else %}Hey, I'm {{ profile_name }}{% endif %}
       </h1>
+      {% if profile_intro %}
       <p
         class="text-base sm:text-lg md:text-xl text-center px-2 lg:px-8 max-w-prose"
       >
-        {{ profile.introduction }}
+        {{ profile_intro }}
       </p>
+      {% endif %}
       <a
         class="bg-navy-blue text-white text-lg lg:text-xl font-bold px-12 lg:px-16 py-3 lg:py-4 rounded-lg shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300"
         href="#projects"
@@ -138,14 +146,16 @@
     >
       <div class="flex flex-col items-center">
         <h2 class="text-3xl lg:text-4xl tracking-wider font-bold pb-5">
-          ABOUT ME
+          {{ section_copy.home_about_heading }}
         </h2>
         <span class="h-1 w-8 rounded-xl bg-navy-blue"></span>
+        {% if about_me_intro %}
         <p
           class="text-base sm:text-lg lg:text-xl font-semibold pt-5 text-center max-w-prose"
         >
-          {{ profile.about_me_intro }}
+          {{ about_me_intro }}
         </p>
+        {% endif %}
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-20">
@@ -183,13 +193,13 @@
     <div class="w-full max-w-5xl mx-auto px-6 sm:px-8">
       <div class="flex flex-col items-center">
         <h2 class="text-3xl lg:text-4xl font-bold mb-6 tracking-wider">
-          PROJECTS
+          {{ section_copy.home_projects_heading }}
         </h2>
         <span class="h-1 w-8 rounded-xl bg-navy-blue mb-6"></span>
         <p
           class="text-center font-semibold text-base sm:text-lg lg:text-xl mb-12 max-w-prose"
         >
-          Here are some of the projects that I have worked on.
+          {{ section_copy.home_projects_intro }}
         </p>
       </div>
 
@@ -219,32 +229,33 @@
       class="flex flex-col items-center w-full max-w-xl lg:max-w-2xl px-6 sm:px-8"
     >
       <h2 class="text-3xl lg:text-4xl font-bold mb-6 tracking-wider">
-        CONTACT
+        {{ section_copy.home_contact_heading }}
       </h2>
       <span class="h-1 w-8 rounded-xl bg-navy-blue"></span>
 
       <p
         class="text-center text-base sm:text-lg lg:text-xl font-semibold pt-5 max-w-prose"
       >
-        If you have any questions or would like to work together, send me a
-        message and I’ll get back to you.
+        {{ section_copy.home_contact_intro }}
       </p>
 
       <div id="contact-form-slot" class="w-full mt-8">
         {% include "home/partials/contact_form.html" %}
       </div>
 
+      {% if public_email %}
       <div class="mt-6 text-center text-sm text-gray-600">
         <p class="text-sm text-gray-600">
           You can also reach me at
           <a
-            href="mailto:jesse.vahlfors&#64;gmail.com"
+            href="mailto:{{ public_email }}"
             class="font-semibold text-navy-blue hover:underline"
           >
-            jesse.vahlfors&#64;gmail.com
+            {{ public_email }}
           </a>
         </p>
       </div>
+      {% endif %}
     </div>
   </section>
 </section>

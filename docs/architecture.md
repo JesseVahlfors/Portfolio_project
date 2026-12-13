@@ -32,15 +32,21 @@ verification](../readme.md#installation) for the development workflow and
   fields normalize to empty strings. Django admin groups these fields and
   disallows adding, deleting, or bulk-deleting `SiteContent` without creating
   rows on `GET`.
-- **Missing-row fallback and follow-on rendering contract**: `SiteContent.get_content()`
-  reads the singleton row without writing on `GET` and returns an unsaved
-  instance populated with the legacy copy defaults when no row exists.
-  Follow-on tasks (T03 and T04) wire these fields into public templates:
-  blank `Profile.professional_role` falls back to `Software Developer`, blank
-  `Profile.hero_headline` falls back to the profile-name greeting, explicit
-  `*_seo_title` values render as the full `<title>` without an appended suffix,
-  and blank SEO overrides fall back to `Home`, `Projects`,
-  `default_seo_description`, or generated project metadata.
+- [`PublicContentMixin`](../home/public_context.py) loads the first `Profile`
+  and `SiteContent.get_content()` once per request on the homepage, project
+  index and detail pages, and both demo pages. A missing singleton returns
+  unsaved defaults, and blank section copy falls back to the same defaults.
+  Admin, contact and demo fragments, the parser API, robots and sitemap do not
+  use this mixin. Homepage skills and the shared shell reuse the loaded profile.
+  A blank hero headline falls back to a name-based greeting, or to a neutral
+  greeting when no name is available. Blank public links are omitted. Before
+  release, the owner must verify `Profile.email` is intended for publication.
+  The contact form uses the delivery settings independently of `Profile.email`.
+- T04 owns SEO overrides and title composition using the loaded profile's
+  `effective_professional_role` (`Software Developer` when blank). Explicit
+  `*_seo_title` values render as the full `<title>` and blank SEO overrides
+  fall back to `Home`, `Projects`, `default_seo_description`, or generated
+  project metadata.
 - **Reverse migration implications**: reversing `home` migrations back to
   `0018` drops `home_sitecontent` and removes `Profile.professional_role`,
   `Profile.hero_headline`, `Project.seo_title`, and `Project.seo_description`,
