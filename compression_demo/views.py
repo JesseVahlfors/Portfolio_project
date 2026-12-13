@@ -7,7 +7,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_POST
 from django.views.generic import TemplateView
 
-from home.models import Profile
+from home.public_context import PublicContentMixin
 
 from .decoder import OutputLimitExceeded, decompress_bounded
 
@@ -16,13 +16,9 @@ MAX_ENCODED_BYTES = 400 * 1024
 MAX_DECOMPRESSED_BYTES = 1024 * 1024
 
 
-class CompressionDemoView(TemplateView):
+class CompressionDemoView(PublicContentMixin, TemplateView):
     template_name = 'compression_demo/compression_demo.html'
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["profile"] = Profile.objects.first()
-        return context
 
 @require_POST
 def compress_action(request):
