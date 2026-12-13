@@ -1,16 +1,15 @@
 import logging
-from html import unescape
 
 import requests
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
-from django.utils.html import strip_tags
 from django.views.decorators.http import require_POST, require_safe
 from django.views.generic import DetailView, ListView, TemplateView
 
 from .forms import ContactForm
+from .markdown import render_markdown_plain_text
 from .models import Profile, Project
 
 logger = logging.getLogger(__name__)
@@ -53,8 +52,8 @@ class ProjectDetailView(DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         project = context["project"]
-        description = unescape(strip_tags(project.detail_description or ""))
-        context["meta_description"] = " ".join(description.split()) or project.title
+        description = render_markdown_plain_text(project.detail_description)
+        context["meta_description"] = description or project.title
         context["profile"] = Profile.objects.first()
         context["is_main_page"] = False
 

@@ -33,9 +33,7 @@ class ProjectRouteTests(TestCase):
             date_completed=date(2025, 1, 1),
             is_featured=True,
             link="/JSON_parser/",
-            detail_description=(
-                '<p>Parse <strong>JSON</strong> &amp; apply "strict" rules.</p>'
-            ),
+            detail_description='Parse **JSON** & apply "strict" rules.',
             project_github="https://github.com/example/json-parser",
         )
         cls.compression = Project.objects.create(
@@ -97,7 +95,7 @@ class ProjectRouteTests(TestCase):
             },
         )
 
-    def test_project_metadata_is_plain_text_and_overview_keeps_its_html(self):
+    def test_project_metadata_is_plain_text_and_overview_renders_safe_markdown(self):
         response = self.client.get("/projects/JSON-Parser/")
         self.assertContains(
             response,
@@ -105,7 +103,11 @@ class ProjectRouteTests(TestCase):
             'content="Parse JSON &amp; apply &quot;strict&quot; rules.">',
             html=True,
         )
-        self.assertContains(response, self.parser.detail_description, html=True)
+        self.assertContains(
+            response,
+            '<p>Parse <strong>JSON</strong> &amp; apply &quot;strict&quot; rules.</p>',
+            html=True,
+        )
         self.assertContains(response, f'href="{self.parser.project_github}"', count=2)
 
     def test_project_metadata_falls_back_to_title_without_a_description(self):

@@ -1,11 +1,12 @@
 import logging
 from functools import partial
 
-import bleach
+from django.core.exceptions import ValidationError
 from django.db import models, router, transaction
 from django.urls import reverse
 from django.utils.text import slugify
 
+from .markdown import validate_markdown_size
 from .profile_images import delete_image, prepare_profile_upload
 from .validators import validate_pending_image
 
@@ -24,7 +25,13 @@ class Profile(models.Model):
     )
 
     # Homepage content
-    bio = models.TextField(help_text="Short bio displayed on the portfolio home page.")
+    bio = models.TextField(
+        help_text=(
+            "Bio displayed on the portfolio home page. Supports restricted Markdown "
+            "(headings H2–H6, lists, emphasis, links, images, code, tables); "
+            "raw HTML is disabled. Maximum 100 KiB UTF-8."
+        )
+    )
 
     introduction = models.TextField(
         blank=True,
@@ -55,30 +62,6 @@ class Profile(models.Model):
 
     github = models.URLField(blank=True, null=True, help_text="Link to GitHub profile.")
 
-    def clean_html(self, value):
-        allowed_tags = [
-            "h1",
-            "h2",
-            "h3",
-            "h4",
-            "h5",
-            "h6",
-            "p",
-            "strong",
-            "em",
-            "u",
-            "s",
-            "a",
-            "ul",
-            "ol",
-            "li",
-            "blockquote",
-            "code",
-            "pre",
-            "img",
-        ]
-        return bleach.clean(value, tags=allowed_tags)
-
     @classmethod
     def from_db(cls, db, field_names, values):
         profile = super().from_db(db, field_names, values)
@@ -96,14 +79,21 @@ class Profile(models.Model):
             self._loaded_image_name = self.profile_image.name or ""
 
     def clean(self):
-        validate_pending_image(self.profile_image)
+        errors = {}
+        try:
+            validate_pending_image(self.profile_image)
+        except ValidationError as error:
+            errors.update(error.error_dict)
+        try:
+            validate_markdown_size(self.bio)
+        except ValidationError as error:
+            errors["bio"] = error.error_list
+        if errors:
+            raise ValidationError(errors)
 
     def save(
         self, force_insert=False, force_update=False, using=None, update_fields=None
     ):
-        if self.bio:
-            self.bio = self.clean_html(self.bio)
-
         if update_fields is not None:
             update_fields = frozenset(update_fields)
         using = using or router.db_for_write(type(self), instance=self)
@@ -235,7 +225,11 @@ class Project(models.Model):
     )
 
     detail_description = models.TextField(
-        help_text="Full HTML description for the project detail page.",
+        help_text=(
+            "Full project description for the project detail page. Supports restricted "
+            "Markdown (headings H2–H6, lists, emphasis, links, images, code, tables); "
+            "raw HTML is disabled. Maximum 100 KiB UTF-8."
+        ),
         blank=True,
         null=True,
     )
@@ -266,33 +260,18 @@ class Project(models.Model):
     def get_absolute_url(self):
         return reverse("home/project_detail", args=[self.slug])
 
-    def clean_html(self, value):
-        allowed_tags = [
-            "h1",
-            "h2",
-            "h3",
-            "h4",
-            "h5",
-            "h6",
-            "p",
-            "strong",
-            "em",
-            "u",
-            "s",
-            "a",
-            "ul",
-            "ol",
-            "li",
-            "blockquote",
-            "code",
-            "pre",
-            "img",
-            "hr",
-        ]
-        return bleach.clean(value, tags=allowed_tags)
-
     def clean(self):
-        validate_pending_image(self.image)
+        errors = {}
+        try:
+            validate_pending_image(self.image)
+        except ValidationError as error:
+            errors.update(error.error_dict)
+        try:
+            validate_markdown_size(self.detail_description)
+        except ValidationError as error:
+            errors["detail_description"] = error.error_list
+        if errors:
+            raise ValidationError(errors)
 
     def save(
         self, force_insert=False, force_update=False, using=None, update_fields=None
@@ -301,9 +280,6 @@ class Project(models.Model):
             update_fields = frozenset(update_fields)
         if update_fields is None or "image" in update_fields:
             validate_pending_image(self.image)
-
-        if self.detail_description:
-            self.detail_description = self.clean_html(self.detail_description)
 
         if not self.slug:
             base_slug = slugify(self.title) or "project"

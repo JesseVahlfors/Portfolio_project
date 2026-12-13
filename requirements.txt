@@ -5,7 +5,6 @@ asgiref==3.8.1
 b2==4.3.0
 b2sdk==2.8.0
 binaryornot==0.4.4
-bleach==6.2.0
 boto3==1.36.7
 botocore==1.36.7
 certifi==2026.10.18
@@ -35,9 +34,10 @@ Jinja2==3.1.5
 jmespath==1.0.1
 jv-compression-tool==0.1.2
 logfury==1.0.1
-markdown-it-py==3.0.0
+markdown-it-py==4.3.0
 MarkupSafe==3.0.2
 mdurl==0.1.2
+nh3==0.3.8
 packaging==24.2
 phx-class-registry==4.1.0
 pillow==13.0.0
@@ -67,5 +67,4 @@ typing_extensions==4.12.2
 tzdata==2024.2
 uritemplate==4.1.1
 urllib3==2.8.0
-webencodings==0.5.1
 whitenoise==6.8.2
