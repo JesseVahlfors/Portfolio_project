@@ -18,6 +18,7 @@ from .markdown import (
     validate_markdown_size,
 )
 from .models import Profile, Project, SiteContent
+from .project_links import validate_project_link
 
 MAX_PREVIEW_REQUEST_BYTES = 1024 * 1024  # 1 MiB (allows JSON/form serialization overhead)
 
@@ -353,6 +354,11 @@ class ProjectAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
     )
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
-        if db_field.name == "seo_description":
+        if db_field.name == "link":
+            # Use a text input and validate the raw submitted value, without
+            # URLField's scheme inference or CharField's whitespace stripping.
+            kwargs["strip"] = False
+            kwargs["validators"] = [validate_project_link]
+        elif db_field.name == "seo_description":
             kwargs["widget"] = AdminTextareaWidget(attrs={"rows": 3})
         return super().formfield_for_dbfield(db_field, request, **kwargs)
