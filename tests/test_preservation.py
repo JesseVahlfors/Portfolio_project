@@ -194,6 +194,43 @@ class ProjectRouteTests(TestCase):
                 )
                 self.assertContains(response, f"<strong>{overview}</strong>")
 
+    def test_project_metadata_truncation_strips_trailing_space_before_ellipsis(self):
+        self.parser.detail_description = ("x" * 158) + " yyyyyy zzz"
+        self.parser.save(update_fields=["detail_description"])
+        response = self.client.get(self.parser.get_absolute_url())
+        expected = ("x" * 158) + "…"
+        self.assertEqual(len(expected), 159)
+        assert_metadata(
+            self,
+            response,
+            title="JSON Parser project | Software Developer",
+            description=expected,
+        )
+
+        # Exact-160 generated description and explicit seo_description override stay unchanged.
+        exact_160 = ("a" * 150) + " " + ("b" * 9)
+        self.assertEqual(len(exact_160), 160)
+        self.parser.detail_description = exact_160
+        self.parser.save(update_fields=["detail_description"])
+        assert_metadata(
+            self,
+            self.client.get(self.parser.get_absolute_url()),
+            title="JSON Parser project | Software Developer",
+            description=exact_160,
+        )
+
+        override = ("c" * 158) + " d"
+        self.assertEqual(len(override), 160)
+        self.parser.seo_description = override
+        self.parser.detail_description = ("x" * 158) + " yyyyyy zzz"
+        self.parser.save(update_fields=["seo_description", "detail_description"])
+        assert_metadata(
+            self,
+            self.client.get(self.parser.get_absolute_url()),
+            title="JSON Parser project | Software Developer",
+            description=override,
+        )
+
     def test_project_omits_github_buttons_for_null_and_blank_urls(self):
         for project_github in (None, ""):
             with self.subTest(project_github=project_github):
