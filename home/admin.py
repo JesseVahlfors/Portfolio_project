@@ -149,6 +149,8 @@ class MarkdownPreviewAdminMixin:
             if not self.has_add_permission(request):
                 raise PermissionDenied
         else:
+            if not self.has_change_permission(request):
+                raise PermissionDenied
             obj = self.get_object(request, unquote(object_id))
             if obj is None:
                 raise Http404(f"{self.opts.verbose_name} does not exist.")

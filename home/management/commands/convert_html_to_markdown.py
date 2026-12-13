@@ -27,8 +27,8 @@ TARGET_SPECS = {
 }
 
 
-def _atomic_write_private_json(path: Path, payload: dict) -> None:
-    """Write a private JSON artifact atomically with 0o600 permissions when supported."""
+def _atomic_write_private_text(path: Path, text: str) -> None:
+    """Write a private text artifact atomically with 0o600 permissions when supported."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     tmp_path = Path(tmp_name)
@@ -38,12 +38,17 @@ def _atomic_write_private_json(path: Path, payload: dict) -> None:
         except OSError:
             pass
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2, ensure_ascii=False)
-            handle.write("\n")
+            handle.write(text)
         os.replace(tmp_path, path)
     except Exception:
         tmp_path.unlink(missing_ok=True)
         raise
+
+
+def _atomic_write_private_json(path: Path, payload: dict) -> None:
+    """Write a private JSON artifact atomically with 0o600 permissions when supported."""
+    serialized = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    _atomic_write_private_text(path, serialized)
 
 
 def _load_json_file(path: Path, *, label: str) -> dict:
@@ -149,9 +154,11 @@ def _validate_plan_records(plan: dict, *, require_reviewed: bool) -> list[dict]:
         flags = rec.get("flags", [])
         if not isinstance(flags, list):
             raise CommandError(f"Record {key} 'flags' must be a list.")
-        if require_reviewed and flags and rec.get("reviewed") is not True:
+        if require_reviewed and rec.get("reviewed") is not True:
+            detail = f" ({len(flags)} flag(s))" if flags else " (unflagged)"
             raise CommandError(
-                f"Record {key} has {len(flags)} unresolved flag(s); review and set 'reviewed': true before applying."
+                f"Record {key} is not explicitly approved with 'reviewed': true{detail}; "
+                "review every record before applying."
             )
 
         validated.append(
@@ -165,7 +172,7 @@ def _validate_plan_records(plan: dict, *, require_reviewed: bool) -> list[dict]:
                 "converted": converted,
                 "converted_sha256": expected_converted_hash,
                 "flags": flags,
-                "reviewed": bool(rec.get("reviewed", False)),
+                "reviewed": rec.get("reviewed") is True,
             }
         )
     return validated
@@ -337,12 +344,12 @@ class Command(BaseCommand):
 
         report_path: Path | None = options["report"]
         if report_path is not None:
-            report_path.parent.mkdir(parents=True, exist_ok=True)
             report_text = render_review_report_markdown(plan)
-            report_path.write_text(report_text, encoding="utf-8")
+            _atomic_write_private_text(report_path, report_text)
 
         self.stdout.write(
-            f"Audited {len(plan_records)} record(s); {flagged_count} flagged for review. "
+            f"Audited {len(plan_records)} record(s) ({flagged_count} flagged); "
+            f"all records require explicit 'reviewed': true approval before apply. "
             f"Plan written to {output_path}."
         )
 

@@ -106,7 +106,7 @@ def test_admin_preview_enforces_post_csrf_staff_and_model_and_object_permissions
         == 302
     )
 
-    # Staff without model permissions gets 403.
+    # Staff without model permissions gets 403 (including on non-existent IDs; no 404 oracle).
     no_perm_staff = _make_staff_user("staff_none", Project, [])
     no_perm_client = Client()
     no_perm_client.force_login(no_perm_staff)
@@ -116,14 +116,23 @@ def test_admin_preview_enforces_post_csrf_staff_and_model_and_object_permissions
         ).status_code
         == 403
     )
-    assert (
-        no_perm_client.post(
-            obj_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
-        ).status_code
-        == 403
-    )
+    with patch.object(
+        ProjectAdmin, "get_object", side_effect=AssertionError("must not look up object")
+    ):
+        assert (
+            no_perm_client.post(
+                obj_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
+            ).status_code
+            == 403
+        )
+        assert (
+            no_perm_client.post(
+                missing_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
+            ).status_code
+            == 403
+        )
 
-    # Add-only staff can use add preview, not existing-object preview.
+    # Add-only staff can use add preview, not existing- or missing-object preview.
     add_only = _make_staff_user("staff_add", Project, ["add_project"])
     add_client = Client()
     add_client.force_login(add_only)
@@ -133,12 +142,21 @@ def test_admin_preview_enforces_post_csrf_staff_and_model_and_object_permissions
         ).status_code
         == 200
     )
-    assert (
-        add_client.post(
-            obj_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
-        ).status_code
-        == 403
-    )
+    with patch.object(
+        ProjectAdmin, "get_object", side_effect=AssertionError("must not look up object")
+    ):
+        assert (
+            add_client.post(
+                obj_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
+            ).status_code
+            == 403
+        )
+        assert (
+            add_client.post(
+                missing_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
+            ).status_code
+            == 403
+        )
 
     # Change-only staff can use existing-object preview, not add preview.
     change_only = _make_staff_user("staff_change", Project, ["change_project"])
@@ -156,7 +174,7 @@ def test_admin_preview_enforces_post_csrf_staff_and_model_and_object_permissions
         ).status_code
         == 200
     )
-    # Non-existent object returns 404.
+    # Non-existent object returns 404 only for staff with model change permission.
     assert (
         change_client.post(
             missing_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
@@ -168,13 +186,19 @@ def test_admin_preview_enforces_post_csrf_staff_and_model_and_object_permissions
     assert get_resp.status_code == 405
     assert get_resp.headers["Allow"] == "POST"
 
-    # Object-specific permission denial is enforced on existing records.
-    with patch.object(ProjectAdmin, "has_change_permission", return_value=False) as perm_check:
+    # Object-specific permission denial is enforced after model-level check passes.
+    with patch.object(
+        ProjectAdmin,
+        "has_change_permission",
+        side_effect=lambda req, obj=None: obj is None,
+    ) as perm_check:
         denied = change_client.post(
             obj_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
         )
         assert denied.status_code == 403
-        assert perm_check.call_args.args[1] == project
+        assert perm_check.call_count == 2
+        assert len(perm_check.call_args_list[0].args) == 1
+        assert perm_check.call_args_list[1].args[1] == project
 
     # CSRF check is enforced on POST.
     csrf_client = Client(enforce_csrf_checks=True)
@@ -294,13 +318,36 @@ def test_profile_admin_object_permission_is_checked_on_existing_profile():
     profile = Profile.objects.create(
         name="Obj Perm", email="obj@example.invalid", bio="Hi"
     )
+    url = reverse("admin:home_profile_markdown_preview_object", args=[profile.pk])
+    missing_url = reverse("admin:home_profile_markdown_preview_object", args=[999999])
+
+    # Unauthorized staff gets 403 (not 404) on missing Profile ID without object lookup.
+    no_perm = _make_staff_user("profile_no_perm", Profile, [])
+    no_perm_client = Client()
+    no_perm_client.force_login(no_perm)
+    with patch.object(
+        ProfileAdmin, "get_object", side_effect=AssertionError("must not look up object")
+    ):
+        assert (
+            no_perm_client.post(
+                missing_url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
+            ).status_code
+            == 403
+        )
+
+    # Staff with model change permission is still gated by object-specific permission.
     staff = _make_staff_user("profile_editor", Profile, ["change_profile"])
     client = Client()
     client.force_login(staff)
-    url = reverse("admin:home_profile_markdown_preview_object", args=[profile.pk])
-    with patch.object(ProfileAdmin, "has_change_permission", return_value=False) as check:
+    with patch.object(
+        ProfileAdmin,
+        "has_change_permission",
+        side_effect=lambda req, obj=None: obj is None,
+    ) as check:
         resp = client.post(
             url, data=json.dumps({"markdown": "hi"}), content_type="application/json"
         )
         assert resp.status_code == 403
-        assert check.call_args.args[1] == profile
+        assert check.call_count == 2
+        assert len(check.call_args_list[0].args) == 1
+        assert check.call_args_list[1].args[1] == profile

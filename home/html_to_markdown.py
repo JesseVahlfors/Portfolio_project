@@ -139,7 +139,7 @@ class ConversionResult:
             "converted_sha256": self.converted_sha256,
             "converted_bytes": markdown_byte_length(self.converted),
             "flags": [flag.to_dict() for flag in self.flags],
-            "reviewed": len(self.flags) == 0,
+            "reviewed": False,
             "summary": {
                 "original_plain_text": self.original_plain_text,
                 "converted_plain_text": self.converted_plain_text,
@@ -785,11 +785,12 @@ def render_review_report_markdown(plan: dict) -> str:
         "# HTML-to-Markdown Conversion Audit Report",
         "",
         f"- Total records: {len(plan['records'])}",
-        f"- Flagged records requiring review: {sum(1 for r in plan['records'] if r['flags'])}",
+        f"- Unreviewed records: {sum(1 for r in plan['records'] if r.get('reviewed') is not True)}",
+        f"- Flagged records: {sum(1 for r in plan['records'] if r['flags'])}",
         "",
     ]
     for record in plan["records"]:
-        status = "NEEDS REVIEW" if not record["reviewed"] else "OK"
+        status = "REVIEWED" if record.get("reviewed") is True else "NEEDS REVIEW"
         lines.extend(
             [
                 f"## {record['model']} #{record['pk']} ({record['identifier']}) — {record['field']} [{status}]",

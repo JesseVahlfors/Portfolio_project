@@ -1,8 +1,10 @@
 """Synthetic PostgreSQL tests for controlled HTML-to-Markdown conversion and rollback."""
 
+import json
+import os
+import stat
 from datetime import date
 from io import BytesIO, StringIO
-import json
 from unittest.mock import patch
 
 import pytest
@@ -140,7 +142,9 @@ def test_offline_export_audit_produces_plan_and_report_without_db(tmp_path):
     assert plan["version"] == 1
     assert plan["source"] == "offline-export"
     assert len(plan["records"]) == 2
-    assert plan["records"][0]["reviewed"] is True
+    # Every audited record—including unflagged records—starts unreviewed (#66).
+    assert plan["records"][0]["flags"] == []
+    assert plan["records"][0]["reviewed"] is False
     assert plan["records"][0]["converted"] == "Hello **world**!"
     assert plan["records"][1]["reviewed"] is False
     assert {f["code"] for f in plan["records"][1]["flags"]} == {
@@ -149,7 +153,81 @@ def test_offline_export_audit_produces_plan_and_report_without_db(tmp_path):
     }
     report = report_path.read_text(encoding="utf-8")
     assert "sample-project" in report
+    assert "Unreviewed records: 2" in report
     assert "NEEDS REVIEW" in report
+    if os.name == "posix":
+        assert stat.S_IMODE(plan_path.stat().st_mode) == 0o600
+        assert stat.S_IMODE(report_path.stat().st_mode) == 0o600
+
+
+def test_audit_report_uses_atomic_replace_and_cleans_temp_file_on_error(tmp_path):
+    export_path = tmp_path / "export.json"
+    plan_path = tmp_path / "plan.json"
+    report_path = tmp_path / "report.md"
+    export_path.write_text(
+        json.dumps(
+            {
+                "records": [
+                    {
+                        "model": "home.Profile",
+                        "pk": 1,
+                        "field": "bio",
+                        "identifier": "Owner",
+                        "original": "<p>Clean</p>",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    real_replace = os.replace
+    replaced_targets: list[str] = []
+
+    def track_replace(src, dst):
+        replaced_targets.append(str(dst))
+        return real_replace(src, dst)
+
+    with patch(
+        "home.management.commands.convert_html_to_markdown.os.replace",
+        side_effect=track_replace,
+    ):
+        call_command(
+            "convert_html_to_markdown",
+            "--audit",
+            "--input-export",
+            str(export_path),
+            "--output",
+            str(plan_path),
+            "--report",
+            str(report_path),
+        )
+    assert str(plan_path) in replaced_targets
+    assert str(report_path) in replaced_targets
+
+    # Verify temp file is cleaned up when os.replace fails on --report.
+    failing_report = tmp_path / "failed_report.md"
+    with patch(
+        "home.management.commands.convert_html_to_markdown.os.replace",
+        side_effect=lambda src, dst: (
+            (_ for _ in ()).throw(OSError("disk full"))
+            if str(dst) == str(failing_report)
+            else real_replace(src, dst)
+        ),
+    ):
+        with pytest.raises(OSError, match="disk full"):
+            call_command(
+                "convert_html_to_markdown",
+                "--audit",
+                "--input-export",
+                str(export_path),
+                "--output",
+                str(plan_path),
+                "--report",
+                str(failing_report),
+            )
+    assert not failing_report.exists()
+    assert not list(tmp_path.glob(".failed_report.md.*"))
 
 
 @pytest.mark.django_db(transaction=True)
@@ -198,9 +276,10 @@ def test_transactional_apply_rollback_guards_and_zero_storage_or_save_calls(
 
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     assert len(plan["records"]) == 3
+    assert all(rec["reviewed"] is False for rec in plan["records"])
 
-    # 1. Refuses to apply while unresolved flags exist.
-    with pytest.raises(CommandError, match="unresolved flag"):
+    # 1a. Refuses to apply while records are unreviewed (including flagged and unflagged).
+    with pytest.raises(CommandError, match="not explicitly approved"):
         call_command(
             "convert_html_to_markdown",
             "--apply",
@@ -211,7 +290,34 @@ def test_transactional_apply_rollback_guards_and_zero_storage_or_save_calls(
         )
     assert not backup_path.exists()
 
-    # Mark flagged record as reviewed after editorial inspection.
+    # 1b. Even when flagged records are approved, an unflagged record with reviewed=False,
+    # missing reviewed, or non-boolean reviewed is still rejected (#66).
+    for bad_review_state in (False, None, "true"):
+        partial_plan = tmp_path / "partial_plan.json"
+        partial_data = json.loads(json.dumps(plan))
+        for rec in partial_data["records"]:
+            rec["reviewed"] = True
+        # Target an unflagged record (Profile.bio has zero flags).
+        assert partial_data["records"][0]["flags"] == []
+        if bad_review_state is None:
+            partial_data["records"][0].pop("reviewed")
+        else:
+            partial_data["records"][0]["reviewed"] = bad_review_state
+        partial_plan.write_text(json.dumps(partial_data), encoding="utf-8")
+        with pytest.raises(CommandError, match=r"unflagged"):
+            call_command(
+                "convert_html_to_markdown",
+                "--apply",
+                "--plan",
+                str(partial_plan),
+                "--backup",
+                str(backup_path),
+            )
+        assert not backup_path.exists()
+        profile.refresh_from_db()
+        assert profile.bio == orig_profile_bio
+
+    # Mark every record as explicitly reviewed after editorial inspection.
     for rec in plan["records"]:
         rec["reviewed"] = True
     plan_path.write_text(json.dumps(plan), encoding="utf-8")

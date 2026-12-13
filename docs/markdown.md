@@ -57,10 +57,12 @@ pipeline in [`home/markdown.py`](../home/markdown.py):
 - **Server-side parity**: Preview posts to an admin-scoped endpoint backed by
   `home.markdown.render_markdown()` (no client-side Markdown parser).
 - **Security and bounds**: Enforces `POST`, Django CSRF, active staff status,
-  model add permission on add pages, and object-specific change permission on
-  existing records. Request bodies are bounded to **1 MiB** before parsing, and
-  Markdown values to **100 KiB UTF-8**. Preview performs zero database writes or
-  storage access.
+  model add permission on add pages, and model-level change permission prior to
+  object lookup alongside object-specific change permission on existing records
+  (unauthorized staff receive HTTP 403 regardless of whether an object ID
+  exists). Request bodies are bounded to **1 MiB** before parsing, and Markdown
+  values to **100 KiB UTF-8**. Preview performs zero database writes or storage
+  access.
 - **Fallback**: Existing records also show a server-rendered preview of the
   saved value without JavaScript.
 
@@ -77,18 +79,23 @@ migration:
      and original long-description values:
      `python manage.py convert_html_to_markdown --audit --input-export /private/export.json --output /private/plan.json --report /private/report.md`
    - Keep actual descriptions, exports, plans, reports, and backups outside the
-     repository. Review every record and resolve all flags (`legacy_h1`,
-     unsupported tags such as `<u>`, dropped attributes, disallowed URLs,
-     malformed HTML, or oversized output) by setting `"reviewed": true` on
-     inspected records.
+     repository. Plan JSON, review report Markdown, and pre-conversion backup
+     artifacts are written atomically with owner-only (`0o600`) permissions
+     where supported by the OS.
+   - Every audited record—flagged and unflagged—starts with `"reviewed": false`.
+     Review every record and any flags (`legacy_h1`, unsupported tags such as
+     `<u>`, dropped attributes, disallowed URLs, malformed HTML, or oversized
+     output), then set `"reviewed": true` explicitly on each approved record.
 2. **Apply (transactional)**:
    - `python manage.py convert_html_to_markdown --apply --plan /private/plan.json --backup /private/backup.json`
-   - Refuses unresolved flags, duplicate/missing/extra records, oversized
-     converted Markdown, existing backup paths, or intervening edits (original
-     SHA-256 mismatch). Locks target rows, writes the recoverable originals
-     backup privately before updating, applies field-only `QuerySet.update()`
-     writes (zero model `.save()` hooks and zero storage/B2 access), and
-     rechecks the exact record set before commit.
+   - Refuses any record without explicit `"reviewed": true` (including
+     unflagged records, `"reviewed": false`, missing, or non-boolean values),
+     duplicate/missing/extra records, oversized converted Markdown, existing
+     backup paths, or intervening edits (original SHA-256 mismatch). Locks
+     target rows, writes the recoverable originals backup privately before
+     updating, applies field-only `QuerySet.update()` writes (zero model
+     `.save()` hooks and zero storage/B2 access), and rechecks the exact record
+     set before commit.
 3. **Rollback (transactional, fail-closed)**:
    - `python manage.py convert_html_to_markdown --rollback --backup /private/backup.json`
    - Verifies exact record set and confirms every current value matches the
