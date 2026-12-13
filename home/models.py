@@ -367,7 +367,7 @@ class SiteContent(models.Model):
         default="",
         verbose_name="Home SEO title",
         help_text=(
-            "Optional full plain-text <title> for the homepage (max 120 characters). "
+            "Optional full plain-text HTML page title for the homepage (max 120 characters). "
             "Leave blank to use 'Home'."
         ),
     )
@@ -387,7 +387,7 @@ class SiteContent(models.Model):
         default="",
         verbose_name="Projects SEO title",
         help_text=(
-            "Optional full plain-text <title> for the Projects listing page "
+            "Optional full plain-text HTML page title for the Projects listing page "
             "(max 120 characters). Leave blank to use 'Projects'."
         ),
     )
@@ -559,7 +559,7 @@ class Project(models.Model):
         default="",
         verbose_name="SEO title",
         help_text=(
-            "Optional full plain-text <title> for this project page "
+            "Optional full plain-text HTML page title for this project page "
             "(max 120 characters). Leave blank to use the default project title format."
         ),
     )

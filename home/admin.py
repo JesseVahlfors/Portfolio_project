@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
-from django import forms
 from django.contrib import admin
 from django.contrib.admin.utils import unquote
+from django.contrib.admin.widgets import AdminTextareaWidget
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse, QueryDict
 from django.urls import path, reverse
@@ -282,7 +282,7 @@ class SiteContentAdmin(admin.ModelAdmin):
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         if db_field.name in self._TEXTAREA_FIELDS:
-            kwargs["widget"] = forms.Textarea(attrs={"rows": 3})
+            kwargs["widget"] = AdminTextareaWidget(attrs={"rows": 3})
         return super().formfield_for_dbfield(db_field, request, **kwargs)
 
     def has_add_permission(self, request):
@@ -354,5 +354,5 @@ class ProjectAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
 
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         if db_field.name == "seo_description":
-            kwargs["widget"] = forms.Textarea(attrs={"rows": 3})
+            kwargs["widget"] = AdminTextareaWidget(attrs={"rows": 3})
         return super().formfield_for_dbfield(db_field, request, **kwargs)

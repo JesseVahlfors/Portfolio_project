@@ -91,7 +91,15 @@ def test_sitecontent_seeded_defaults_and_singleton_enforcement():
 
 
 @pytest.mark.django_db
-def test_missing_sitecontent_row_uses_legacy_defaults_without_writes():
+def test_sitecontent_get_content_returns_existing_row_and_falls_back_without_writes():
+    SiteContent.objects.filter(pk=SiteContent.SINGLETON_PK).update(
+        home_about_heading="CUSTOM ABOUT"
+    )
+    existing = SiteContent.get_content()
+    assert existing._state.adding is False
+    assert existing.pk == SiteContent.SINGLETON_PK
+    assert existing.home_about_heading == "CUSTOM ABOUT"
+
     SiteContent.objects.all().delete()
     assert SiteContent.objects.count() == 0
 
@@ -324,12 +332,117 @@ def test_admin_groupings_and_sitecontent_restrictions(admin_client):
     no_perm_client.force_login(no_perm_staff)
     assert no_perm_client.get(change_url).status_code == 403
 
+    # Non-superuser staff with change_sitecontent can edit, but add/delete grants still get 403.
+    editor_staff = _make_staff_user(
+        "sitecontent_editor",
+        SiteContent,
+        ["add_sitecontent", "change_sitecontent", "delete_sitecontent"],
+    )
+    editor_client = Client()
+    editor_client.force_login(editor_staff)
+    assert editor_client.get(change_url).status_code == 200
+    editor_post = editor_client.post(
+        change_url,
+        data={
+            "home_about_heading": "ABOUT BY STAFF",
+            "home_projects_heading": DEFAULT_HOME_PROJECTS_HEADING,
+            "home_projects_intro": DEFAULT_HOME_PROJECTS_INTRO,
+            "home_contact_heading": DEFAULT_HOME_CONTACT_HEADING,
+            "home_contact_intro": DEFAULT_HOME_CONTACT_INTRO,
+            "projects_heading": DEFAULT_PROJECTS_HEADING,
+            "projects_intro": DEFAULT_PROJECTS_INTRO,
+            "default_seo_description": DEFAULT_SEO_DESCRIPTION,
+            "home_seo_title": "",
+            "home_seo_description": "",
+            "projects_seo_title": "",
+            "projects_seo_description": "",
+        },
+    )
+    assert editor_post.status_code == 302
+    assert SiteContent.objects.get(pk=SiteContent.SINGLETON_PK).home_about_heading == "ABOUT BY STAFF"
+    assert editor_client.get(add_url).status_code == 403
+    assert editor_client.post(add_url, data={}).status_code == 403
+    assert editor_client.get(delete_url).status_code == 403
+    assert editor_client.post(delete_url, data={"post": "yes"}).status_code == 403
+
     # Missing row is NOT recreated on admin GET.
     SiteContent.objects.all().delete()
     assert SiteContent.objects.count() == 0
     missing_list_resp = admin_client.get(changelist_url)
     assert missing_list_resp.status_code == 200
     assert SiteContent.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_rendered_admin_forms_have_no_unescaped_title_tags_and_preserve_controls(
+    admin_client,
+):
+    profile = Profile.objects.create(
+        name="Jesse", email="jesse@example.invalid", bio="Bio"
+    )
+    project = Project.objects.create(
+        title="Rendered Project", date_completed=date(2025, 3, 1)
+    )
+
+    urls_and_expected_ids = [
+        (
+            reverse("admin:home_sitecontent_change", args=[SiteContent.SINGLETON_PK]),
+            [
+                "id_home_seo_title",
+                "id_home_seo_description",
+                "id_projects_seo_title",
+                "id_projects_seo_description",
+                'class="vLargeTextField"',
+                'rows="3"',
+            ],
+        ),
+        (
+            reverse("admin:home_project_add"),
+            [
+                "id_seo_title",
+                "id_seo_description",
+                'class="vLargeTextField"',
+                'data-markdown-preview-output="detail_description"',
+            ],
+        ),
+        (
+            reverse("admin:home_project_change", args=[project.pk]),
+            [
+                "id_seo_title",
+                "id_seo_description",
+                'class="vLargeTextField"',
+                'data-markdown-preview-output="detail_description"',
+            ],
+        ),
+        (
+            reverse("admin:home_profile_add"),
+            [
+                "id_professional_role",
+                "id_hero_headline",
+                'data-markdown-preview-output="bio"',
+            ],
+        ),
+        (
+            reverse("admin:home_profile_change", args=[profile.pk]),
+            [
+                "id_professional_role",
+                "id_hero_headline",
+                'data-markdown-preview-output="bio"',
+            ],
+        ),
+    ]
+
+    for url, expected_markers in urls_and_expected_ids:
+        response = admin_client.get(url)
+        assert response.status_code == 200
+        html = response.content.decode("utf-8")
+        assert "<body" in html
+        body_html = html.split("<body", 1)[1]
+        assert "<title" not in body_html.lower()
+        assert '<div class="submit-row">' in body_html
+        assert 'name="_save"' in body_html
+        for marker in expected_markers:
+            assert marker in body_html
 
 
 @pytest.mark.django_db(transaction=True)

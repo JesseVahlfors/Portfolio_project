@@ -49,7 +49,7 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 blank=True,
                 default="",
-                help_text="Optional full plain-text <title> for this project page (max 120 characters). Leave blank to use the default project title format.",
+                help_text="Optional full plain-text HTML page title for this project page (max 120 characters). Leave blank to use the default project title format.",
                 max_length=120,
                 verbose_name="SEO title",
             ),
@@ -158,7 +158,7 @@ class Migration(migrations.Migration):
                     models.CharField(
                         blank=True,
                         default="",
-                        help_text="Optional full plain-text <title> for the homepage (max 120 characters). Leave blank to use 'Home'.",
+                        help_text="Optional full plain-text HTML page title for the homepage (max 120 characters). Leave blank to use 'Home'.",
                         max_length=120,
                         verbose_name="Home SEO title",
                     ),
@@ -178,7 +178,7 @@ class Migration(migrations.Migration):
                     models.CharField(
                         blank=True,
                         default="",
-                        help_text="Optional full plain-text <title> for the Projects listing page (max 120 characters). Leave blank to use 'Projects'.",
+                        help_text="Optional full plain-text HTML page title for the Projects listing page (max 120 characters). Leave blank to use 'Projects'.",
                         max_length=120,
                         verbose_name="Projects SEO title",
                     ),
