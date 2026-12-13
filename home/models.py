@@ -8,6 +8,7 @@ from django.utils.text import slugify
 
 from .markdown import validate_markdown_size
 from .profile_images import delete_image, prepare_profile_upload
+from .project_links import PROJECT_LINK_MAX_LENGTH, validate_project_link
 from .validators import validate_pending_image
 
 logger = logging.getLogger(__name__)
@@ -554,10 +555,12 @@ class Project(models.Model):
     )
 
     # External links
-    link = models.URLField(
+    link = models.CharField(
+        max_length=PROJECT_LINK_MAX_LENGTH,
         blank=True,
         null=True,
-        help_text="URL to the live website or interactive demo for this project.",
+        validators=[validate_project_link],
+        help_text="Absolute HTTP/HTTPS URL or safe root-relative path (e.g. /JSON_parser/).",
     )
 
     project_github = models.URLField(

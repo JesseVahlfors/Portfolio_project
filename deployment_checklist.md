@@ -119,7 +119,9 @@ to auto-deploy.
     conversion plan still matches current record IDs and original SHA-256
     hashes (re-audit and review before proceeding if any record changed).
   - Deploy the safe Markdown-rendering release (`manage.py migrate` applies
-    additive migrations `0019` and `0020`, seeding `SiteContent` `id=1`) and
+    additive migrations `0019` and `0020`, seeding `SiteContent` `id=1`, and
+    `0021`, which changes only Project.link field metadata without rewriting
+    stored links or changing its 200-character nullable column) and
     confirm previous HTML-rendering instances have drained before writing
     Markdown to the database. A brief window of escaped legacy HTML under the
     new renderer is acceptable; never serve raw Markdown through old `|safe`
@@ -128,7 +130,12 @@ to auto-deploy.
     (retaining the private originals backup outside the repository), then
     smoke-check `/`, `/projects/`, every `/projects/<slug>/` page,
     `<title>` and `<meta name="description">`, `SiteContent` defaults,
-    `Profile.email` display, and admin Markdown preview.
+    `Profile.email` display, and admin Markdown preview. Check that the existing
+    `/JSON_parser/` and `/compression_demo/` links still work and the Project
+    admin can validate them unchanged when saving Markdown/SEO edits. Perform
+    edit/save verification on synthetic records before release; do not make
+    arbitrary live content changes. See [Project demo links](docs/markdown.md#project-demo-links)
+    for the supported formats.
   - **Recovery / rollback:** If conversion fails or rollback is required, keep
     editorial edits paused and restore exact original HTML descriptions via
     `python manage.py convert_html_to_markdown --rollback --backup <private-backup>`

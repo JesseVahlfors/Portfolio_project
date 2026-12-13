@@ -49,6 +49,17 @@ pipeline in [`home/markdown.py`](../home/markdown.py):
   (`http://`, `mailto:`, `#fragment`, `data:`, `javascript:`, protocol-relative,
   and backslash forms are rejected).
 
+## Project demo links
+
+The optional Project admin `link` field accepts complete HTTP/HTTPS URLs or
+safe root-relative paths, such as `/JSON_parser/` and `/compression_demo/`
+(up to 200 characters). Leave it empty for no demo link. Enter the complete
+value; the editor does not infer a scheme or strip surrounding whitespace.
+Protocol-relative URLs, unsafe schemes, malformed percent escapes, invalid
+absolute hosts/ports, control characters, and literal or encoded backslashes
+are rejected. This field is separate from Markdown links and from GitHub,
+PyPI and Profile URL fields, whose validation is unchanged.
+
 ## Django admin preview
 
 `ProfileAdmin` and `ProjectAdmin` share `MarkdownPreviewAdminMixin` in
