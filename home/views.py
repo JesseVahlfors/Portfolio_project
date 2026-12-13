@@ -10,7 +10,7 @@ from django.views.generic import DetailView, ListView, TemplateView
 
 from .forms import ContactForm
 from .markdown import render_markdown_plain_text
-from .models import Project
+from .models import SEO_DESCRIPTION_LIMIT, Project
 from .public_context import PublicContentMixin
 
 logger = logging.getLogger(__name__)
@@ -22,6 +22,9 @@ class MainView(PublicContentMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         profile = context["profile"]
+        site_content = context["site_content"]
+        context["page_title"] = site_content.effective_home_seo_title
+        context["meta_description"] = site_content.effective_home_seo_description
         if profile:
             context["hero_headline"] = (profile.hero_headline or "").strip()
             context["about_me_intro"] = (profile.about_me_intro or "").strip()
@@ -44,6 +47,14 @@ class ProjectsView(PublicContentMixin, ListView):
     context_object_name = "projects"
     ordering = ["-date_completed", "-pk"]
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        site_content = context["site_content"]
+        context["page_title"] = site_content.effective_projects_seo_title
+        context["meta_description"] = site_content.effective_projects_seo_description
+        return context
+
+
 class ProjectDetailView(PublicContentMixin, DetailView):
     model = Project
     template_name = "home/project_detail.html"
@@ -52,8 +63,18 @@ class ProjectDetailView(PublicContentMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         project = context["project"]
-        description = render_markdown_plain_text(project.detail_description)
-        context["meta_description"] = description or project.title
+        context["page_title"] = (
+            project.effective_seo_title_override
+            or f"{project.title} | {context['page_title']}"
+        )
+        description = (
+            project.effective_seo_description_override
+            or render_markdown_plain_text(project.detail_description)
+            or " ".join(project.title.split())
+        )
+        if len(description) > SEO_DESCRIPTION_LIMIT:
+            description = description[: SEO_DESCRIPTION_LIMIT - 1] + "…"
+        context["meta_description"] = description
         context["is_main_page"] = False
 
         skills = project.skills

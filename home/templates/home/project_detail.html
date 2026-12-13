@@ -1,12 +1,6 @@
 {% extends 'base.html' %}
 {% load markdown_tags %}
 
-{% block title %}
-{{ project.title }} | {{ profile.name }} | Software Developer
-{% endblock %}
-
-{% block description %}{{ meta_description|truncatechars:160 }}{% endblock %}
-
 {% block content %}
 <section class="text-black">
 

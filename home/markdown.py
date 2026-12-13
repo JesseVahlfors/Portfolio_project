@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import re
-from html import unescape
+from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
 import nh3
 from django.core.exceptions import ValidationError
-from django.utils.html import strip_tags
 from django.utils.safestring import SafeString, mark_safe
 from markdown_it import MarkdownIt
 
@@ -266,9 +265,54 @@ def render_markdown(value: str | None) -> SafeString:
     return mark_safe(sanitized_html)
 
 
+_BLOCK_TAGS = frozenset(
+    {
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "p",
+        "br",
+        "hr",
+        "blockquote",
+        "pre",
+        "ul",
+        "ol",
+        "li",
+        "table",
+        "thead",
+        "tbody",
+        "tr",
+        "th",
+        "td",
+    }
+)
+
+
+class _PlainTextExtractor(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _BLOCK_TAGS:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in _BLOCK_TAGS:
+            self.parts.append(" ")
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
 def render_markdown_plain_text(value: str | None) -> str:
-    """Derive interim plain-text description from safely rendered Markdown HTML."""
+    """Extract plain text with block separators from sanitized Markdown HTML."""
     if not value or not value.strip() or is_markdown_oversized(value):
         return ""
-    rendered_html = render_markdown(value)
-    return " ".join(unescape(strip_tags(rendered_html)).split())
+    extractor = _PlainTextExtractor()
+    extractor.feed(render_markdown(value))
+    extractor.close()
+    return " ".join("".join(extractor.parts).split())

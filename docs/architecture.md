@@ -42,11 +42,18 @@ verification](../readme.md#installation) for the development workflow and
   greeting when no name is available. Blank public links are omitted. Before
   release, the owner must verify `Profile.email` is intended for publication.
   The contact form uses the delivery settings independently of `Profile.email`.
-- T04 owns SEO overrides and title composition using the loaded profile's
-  `effective_professional_role` (`Software Developer` when blank). Explicit
-  `*_seo_title` values render as the full `<title>` and blank SEO overrides
-  fall back to `Home`, `Projects`, `default_seo_description`, or generated
-  project metadata.
+- The homepage, project index, and project detail accept full SEO title and
+  description overrides. At render time, values are whitespace-normalized and
+  autoescaped. Blank or overlong values use the same fallbacks as unset values.
+  The homepage and index fall back to `Home` and `Projects` for their titles,
+  and to the shared default description, then the legacy description.
+  Both demos inherit the shared description and keep their own titles.
+  Project details fall back to the project title, profile name when available,
+  and professional role (`Software Developer` by default). Their description
+  falls back to plain text extracted from sanitized Markdown, then to the
+  project title. Extraction preserves block boundaries and inline continuity.
+  Generated descriptions longer than 160 characters end with an ellipsis
+  within that limit.
 - **Reverse migration implications**: reversing `home` migrations back to
   `0018` drops `home_sitecontent` and removes `Profile.professional_role`,
   `Profile.hero_headline`, `Project.seo_title`, and `Project.seo_description`,

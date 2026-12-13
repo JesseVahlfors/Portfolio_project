@@ -1,4 +1,4 @@
-from .models import Profile, SiteContent
+from .models import DEFAULT_PROFESSIONAL_ROLE, Profile, SiteContent
 
 SECTION_COPY_FIELDS = (
     "home_about_heading",
@@ -19,9 +19,18 @@ class PublicContentMixin:
         profile = Profile.objects.first()
         site_content = SiteContent.get_content()
         defaults = SiteContent()
+        profile_name = (profile.name or "").strip() if profile else ""
+        role = (
+            profile.effective_professional_role
+            if profile
+            else DEFAULT_PROFESSIONAL_ROLE
+        )
         context.update(
             profile=profile,
-            profile_name=(profile.name or "").strip() if profile else "",
+            site_content=site_content,
+            page_title=f"{profile_name} | {role}" if profile_name else role,
+            meta_description=site_content.effective_default_seo_description,
+            profile_name=profile_name,
             profile_intro=(profile.introduction or "").strip() if profile else "",
             github_url=(profile.github or "").strip() if profile else "",
             linkedin_url=(profile.linkedin or "").strip() if profile else "",
