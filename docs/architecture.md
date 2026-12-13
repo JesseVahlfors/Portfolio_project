@@ -17,6 +17,13 @@ verification](../readme.md#installation) for the development workflow and
 - Django templates render complete pages. HTMX posts the contact form and
   swaps the returned form fragment. Server-side validation, reCAPTCHA and
   email delivery sit behind the contact view.
+- Long-form editorial fields (`Profile.bio` and `Project.detail_description`)
+  store raw Markdown in the existing `TextField` columns and render through the
+  shared [`home/markdown.py`](../home/markdown.py) pipeline (`markdown-it-py`
+  with raw HTML disabled + `nh3` allowlist sanitization, 100 KiB UTF-8 limit).
+  Django admin preview uses the same server-side rendering path with CSRF,
+  permission, and request-size checks. See [Markdown authoring and
+  conversion](markdown.md).
 
 ## Public demo limits
 

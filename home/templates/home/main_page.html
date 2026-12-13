@@ -1,4 +1,4 @@
-{% extends 'base.html' %} {% load static %} {% block scripts %}
+{% extends 'base.html' %} {% load static markdown_tags %} {% block scripts %}
 <script src="https://www.google.com/recaptcha/api.js" defer></script>
 {% endblock %} {% block title %}Home{% endblock %} {% block content %}
 
@@ -151,8 +151,8 @@
       <div class="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-20">
         <div class="flex flex-col gap-6">
           <h3 class="text-2xl font-bold">Get to know me!</h3>
-          <div class="flex flex-col gap-6 text-base sm:text-lg text-sky-900">
-            {{ profile.bio|safe }}
+          <div class="markdown-content flex flex-col gap-6 text-base sm:text-lg text-sky-900">
+            {{ profile.bio|render_markdown }}
           </div>
           <a
             href="#contact"

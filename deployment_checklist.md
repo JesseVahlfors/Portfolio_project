@@ -107,3 +107,25 @@ to auto-deploy.
     on the canonical HTTPS hostname.
   - Record the released SHA, runtime versions, smoke-check results, key
     revocation confirmation, and rollback note in the private release record.
+- **Controlled Markdown cutover and rollback (when releasing M2-T01+):**
+  - Freeze editorial edits to `Profile` and `Project` for the cutover window.
+  - Take the normal fresh `pg_dump` backup plus a fresh private exact export of
+    `Profile.bio` and `Project.detail_description`. Confirm the reviewed
+    conversion plan still matches current record IDs and original SHA-256
+    hashes (re-audit and review before proceeding if any record changed).
+  - Deploy the safe Markdown-rendering release and confirm previous
+    HTML-rendering instances have drained before writing Markdown to the
+    database. A brief window of escaped legacy HTML under the new renderer is
+    acceptable; never serve raw Markdown through old `|safe` templates as a
+    deliberate intermediate step.
+  - Run `python manage.py convert_html_to_markdown --apply --plan <private-plan> --backup <private-backup>`
+    (retaining the private originals backup outside the repository), then
+    smoke-check `/`, `/projects/`, every `/projects/<slug>/` page,
+    `<meta name="description">`, and admin preview.
+  - **Recovery / rollback:** If conversion fails or rollback is required, keep
+    editorial edits paused, restore exact original HTML via
+    `python manage.py convert_html_to_markdown --rollback --backup <private-backup>`
+    (which refuses mismatches without overwriting post-cutover edits) or from
+    the fresh backup **before** returning to the prior HTML-rendering release,
+    keeping active least-privilege B2 credentials intact. See
+    [docs/markdown.md](docs/markdown.md).
