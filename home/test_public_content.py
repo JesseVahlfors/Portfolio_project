@@ -195,23 +195,28 @@ class PublicContentTests(TestCase):
         with CaptureQueriesContext(connection) as captured:
             home = self.client.get(reverse("home/main_page"))
             projects = self.client.get(reverse("home/projects"))
-        self.assert_shared_reads(captured, expected=2)
+            detail = self.client.get(self.project.get_absolute_url())
+            json_demo = self.client.get(reverse("json_parser"))
+            comp_demo = self.client.get(reverse("compression_demo"))
+        self.assert_shared_reads(captured, expected=5)
         self.assertTrue(all(query["sql"].startswith("SELECT ") for query in captured))
         self.assertFalse(Profile.objects.exists())
         self.assertFalse(SiteContent.objects.exists())
         self.assert_default_section_copy(home, projects)
-        for response in (home, projects):
+        for response in (home, projects, detail, json_demo, comp_demo):
+            self.assertEqual(response.status_code, 200)
             self.assertContains(response, "My Name")
             self.assertContains(response, f"&copy; {timezone.localdate().year}")
             self.assertNotContains(response, "Made by")
             self.assert_no_profile_links(response)
         self.assertContains(home, "Welcome to my portfolio")
         self.assertContains(home, 'hx-post="/contact/"')
+        self.assertContains(detail, self.project.title)
 
     def test_whitespace_values_and_independent_social_links(self):
         Profile.objects.update(
             name=" \t",
-            hero_headline=" \n",
+            hero_headline="Custom Headline Ignored Without Name",
             introduction=" \t",
             about_me_intro=" \n",
             skills=" \t",
@@ -221,6 +226,7 @@ class PublicContentTests(TestCase):
         )
         home = self.client.get(reverse("home/main_page"))
         self.assertContains(home, "Welcome to my portfolio")
+        self.assertNotContains(home, "Custom Headline Ignored Without Name")
         self.assertContains(home, "My Name")
         self.assertContains(home, 'hx-post="/contact/"')
         self.assertNotContains(home, "Made by")

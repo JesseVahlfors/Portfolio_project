@@ -73,7 +73,7 @@ class ProjectDetailView(PublicContentMixin, DetailView):
             or " ".join(project.title.split())
         )
         if len(description) > SEO_DESCRIPTION_LIMIT:
-            description = description[: SEO_DESCRIPTION_LIMIT - 1] + "…"
+            description = description[: SEO_DESCRIPTION_LIMIT - 1].rstrip() + "…"
         context["meta_description"] = description
         context["is_main_page"] = False
 
