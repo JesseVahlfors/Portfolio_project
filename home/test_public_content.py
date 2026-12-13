@@ -47,7 +47,7 @@ class PublicContentTests(TestCase):
             "Here are some of the projects that I have worked on.",
             "CONTACT",
             "If you have any questions or would like to work together, "
-            "send me a message and I&#x27;ll get back to you.",
+            "send me a message and I’ll get back to you.",
         ):
             self.assertContains(home, copy)
         self.assertContains(projects, "PROJECTS")
