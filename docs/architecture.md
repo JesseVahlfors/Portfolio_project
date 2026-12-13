@@ -24,6 +24,28 @@ verification](../readme.md#installation) for the development workflow and
   Django admin preview uses the same server-side rendering path with CSRF,
   permission, and request-size checks. See [Markdown authoring and
   conversion](markdown.md).
+- Plain-text editorial copy and SEO metadata live on `Profile`
+  (`professional_role`, `hero_headline`), `Project` (`seo_title`,
+  `seo_description`), and the typed singleton `SiteContent` (`id=1` enforced by a
+  database check constraint and seeded deterministically by migration `0020`).
+  Outer whitespace is stripped on validation and save; whitespace-only optional
+  fields normalize to empty strings. Django admin groups these fields and
+  disallows adding, deleting, or bulk-deleting `SiteContent` without creating
+  rows on `GET`.
+- **Missing-row fallback and follow-on rendering contract**: `SiteContent.get_content()`
+  reads the singleton row without writing on `GET` and returns an unsaved
+  instance populated with the legacy copy defaults when no row exists.
+  Follow-on tasks (T03 and T04) wire these fields into public templates:
+  blank `Profile.professional_role` falls back to `Software Developer`, blank
+  `Profile.hero_headline` falls back to the profile-name greeting, explicit
+  `*_seo_title` values render as the full `<title>` without an appended suffix,
+  and blank SEO overrides fall back to `Home`, `Projects`,
+  `default_seo_description`, or generated project metadata.
+- **Reverse migration implications**: reversing `home` migrations back to
+  `0018` drops `home_sitecontent` and removes `Profile.professional_role`,
+  `Profile.hero_headline`, `Project.seo_title`, and `Project.seo_description`,
+  discarding all values stored in those new editorial fields while leaving all
+  pre-existing `0018` columns and records intact.
 
 ## Public demo limits
 
