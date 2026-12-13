@@ -12,8 +12,45 @@ from .validators import validate_pending_image
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_PROFESSIONAL_ROLE = "Software Developer"
+DEFAULT_HOME_ABOUT_HEADING = "ABOUT ME"
+DEFAULT_HOME_PROJECTS_HEADING = "PROJECTS"
+DEFAULT_HOME_PROJECTS_INTRO = "Here are some of the projects that I have worked on."
+DEFAULT_HOME_CONTACT_HEADING = "CONTACT"
+DEFAULT_HOME_CONTACT_INTRO = (
+    "If you have any questions or would like to work together, "
+    "send me a message and I’ll get back to you."
+)
+DEFAULT_PROJECTS_HEADING = "PROJECTS"
+DEFAULT_PROJECTS_INTRO = (
+    "A collection of projects I've built while developing my skills in "
+    "software development, from backend applications and APIs to "
+    "full-stack web projects and interactive applications."
+)
+DEFAULT_SEO_DESCRIPTION = (
+    "Welcome to the portfolio of Jesse Vahlfors, a software developer."
+)
+DEFAULT_HOME_SEO_TITLE = "Home"
+DEFAULT_PROJECTS_SEO_TITLE = "Projects"
+
+
+def _normalize_outer_whitespace(instance, field_names, update_fields=None):
+    deferred = instance.get_deferred_fields()
+    for field_name in field_names:
+        if update_fields is not None and field_name not in update_fields:
+            continue
+        if field_name in deferred:
+            continue
+        value = getattr(instance, field_name)
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if trimmed != value:
+                setattr(instance, field_name, trimmed)
+
 
 class Profile(models.Model):
+    EDITORIAL_TEXT_FIELDS = ("professional_role", "hero_headline")
+
     # Basic information
     name = models.CharField(max_length=100)
 
@@ -24,7 +61,29 @@ class Profile(models.Model):
         help_text="Profile image displayed on the portfolio site.",
     )
 
+    professional_role = models.CharField(
+        max_length=100,
+        blank=True,
+        default=DEFAULT_PROFESSIONAL_ROLE,
+        verbose_name="Professional role",
+        help_text=(
+            "Plain-text role title (max 100 characters). "
+            "Defaults to 'Software Developer' if left blank."
+        ),
+    )
+
     # Homepage content
+    hero_headline = models.CharField(
+        max_length=150,
+        blank=True,
+        default="",
+        verbose_name="Hero headline",
+        help_text=(
+            "Optional plain-text hero heading (max 150 characters). "
+            "Leave blank to use the default greeting with your name."
+        ),
+    )
+
     bio = models.TextField(
         help_text=(
             "Bio displayed on the portfolio home page. Supports restricted Markdown "
@@ -36,12 +95,14 @@ class Profile(models.Model):
     introduction = models.TextField(
         blank=True,
         null=True,
-        help_text="Short intro shown at the start of the About Me section.",
+        help_text="Short intro displayed in the homepage hero section below the headline.",
     )
 
     # About page content
     about_me_intro = models.TextField(
-        blank=True, null=True, help_text="Extended introduction for the About Me page."
+        blank=True,
+        null=True,
+        help_text="Short intro displayed at the top of the homepage About Me section.",
     )
 
     skills = models.TextField(
@@ -62,6 +123,11 @@ class Profile(models.Model):
 
     github = models.URLField(blank=True, null=True, help_text="Link to GitHub profile.")
 
+    @property
+    def effective_professional_role(self) -> str:
+        role = (self.professional_role or "").strip()
+        return role or DEFAULT_PROFESSIONAL_ROLE
+
     @classmethod
     def from_db(cls, db, field_names, values):
         profile = super().from_db(db, field_names, values)
@@ -77,6 +143,14 @@ class Profile(models.Model):
             fields is None or "profile_image" in fields
         ) and "profile_image" not in self.get_deferred_fields():
             self._loaded_image_name = self.profile_image.name or ""
+
+    def clean_fields(self, exclude=None):
+        excluded = set(exclude or ())
+        _normalize_outer_whitespace(
+            self,
+            [f for f in self.EDITORIAL_TEXT_FIELDS if f not in excluded],
+        )
+        super().clean_fields(exclude=exclude)
 
     def clean(self):
         errors = {}
@@ -96,6 +170,9 @@ class Profile(models.Model):
     ):
         if update_fields is not None:
             update_fields = frozenset(update_fields)
+        _normalize_outer_whitespace(
+            self, self.EDITORIAL_TEXT_FIELDS, update_fields=update_fields
+        )
         using = using or router.db_for_write(type(self), instance=self)
         if (update_fields is not None and "profile_image" not in update_fields) or (
             "profile_image" in self.get_deferred_fields()
@@ -186,7 +263,225 @@ class Profile(models.Model):
         return self.name
 
 
+class SiteContent(models.Model):
+    SINGLETON_PK = 1
+    EDITORIAL_TEXT_FIELDS = (
+        "home_about_heading",
+        "home_projects_heading",
+        "home_projects_intro",
+        "home_contact_heading",
+        "home_contact_intro",
+        "projects_heading",
+        "projects_intro",
+        "default_seo_description",
+        "home_seo_title",
+        "home_seo_description",
+        "projects_seo_title",
+        "projects_seo_description",
+    )
+
+    id = models.PositiveSmallIntegerField(
+        primary_key=True, default=SINGLETON_PK, editable=False
+    )
+
+    # Homepage sections
+    home_about_heading = models.CharField(
+        max_length=80,
+        default=DEFAULT_HOME_ABOUT_HEADING,
+        verbose_name="About Me section heading",
+        help_text=(
+            "Plain-text heading for the homepage About Me section "
+            "(max 80 characters)."
+        ),
+    )
+    home_projects_heading = models.CharField(
+        max_length=80,
+        default=DEFAULT_HOME_PROJECTS_HEADING,
+        verbose_name="Projects section heading",
+        help_text=(
+            "Plain-text heading for the homepage Projects section "
+            "(max 80 characters)."
+        ),
+    )
+    home_projects_intro = models.CharField(
+        max_length=500,
+        default=DEFAULT_HOME_PROJECTS_INTRO,
+        verbose_name="Projects section intro",
+        help_text=(
+            "Plain-text intro for the homepage Projects section "
+            "(max 500 characters)."
+        ),
+    )
+    home_contact_heading = models.CharField(
+        max_length=80,
+        default=DEFAULT_HOME_CONTACT_HEADING,
+        verbose_name="Contact section heading",
+        help_text=(
+            "Plain-text heading for the homepage Contact section "
+            "(max 80 characters)."
+        ),
+    )
+    home_contact_intro = models.CharField(
+        max_length=500,
+        default=DEFAULT_HOME_CONTACT_INTRO,
+        verbose_name="Contact section intro",
+        help_text=(
+            "Plain-text intro for the homepage Contact section "
+            "(max 500 characters)."
+        ),
+    )
+
+    # Projects listing page
+    projects_heading = models.CharField(
+        max_length=80,
+        default=DEFAULT_PROJECTS_HEADING,
+        verbose_name="Projects page heading",
+        help_text=(
+            "Plain-text heading for the Projects listing page "
+            "(max 80 characters)."
+        ),
+    )
+    projects_intro = models.CharField(
+        max_length=500,
+        default=DEFAULT_PROJECTS_INTRO,
+        verbose_name="Projects page intro",
+        help_text=(
+            "Plain-text intro for the Projects listing page "
+            "(max 500 characters)."
+        ),
+    )
+
+    # SEO
+    default_seo_description = models.CharField(
+        max_length=160,
+        default=DEFAULT_SEO_DESCRIPTION,
+        verbose_name="Default SEO description",
+        help_text=(
+            "Plain-text fallback meta description used when a page-specific "
+            "description is blank (max 160 characters)."
+        ),
+    )
+    home_seo_title = models.CharField(
+        max_length=120,
+        blank=True,
+        default="",
+        verbose_name="Home SEO title",
+        help_text=(
+            "Optional full plain-text HTML page title for the homepage (max 120 characters). "
+            "Leave blank to use 'Home'."
+        ),
+    )
+    home_seo_description = models.CharField(
+        max_length=160,
+        blank=True,
+        default="",
+        verbose_name="Home SEO description",
+        help_text=(
+            "Optional plain-text meta description for the homepage "
+            "(max 160 characters). Leave blank to use the default SEO description."
+        ),
+    )
+    projects_seo_title = models.CharField(
+        max_length=120,
+        blank=True,
+        default="",
+        verbose_name="Projects SEO title",
+        help_text=(
+            "Optional full plain-text HTML page title for the Projects listing page "
+            "(max 120 characters). Leave blank to use 'Projects'."
+        ),
+    )
+    projects_seo_description = models.CharField(
+        max_length=160,
+        blank=True,
+        default="",
+        verbose_name="Projects SEO description",
+        help_text=(
+            "Optional plain-text meta description for the Projects listing page "
+            "(max 160 characters). Leave blank to use the default SEO description."
+        ),
+    )
+
+    class Meta:
+        verbose_name = "Site content"
+        verbose_name_plural = "Site content"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(pk=1),
+                name="home_sitecontent_singleton_pk",
+            )
+        ]
+
+    @classmethod
+    def get_content(cls) -> "SiteContent":
+        """Return the singleton row, or an unsaved default instance without writing."""
+        instance = cls.objects.filter(pk=cls.SINGLETON_PK).first()
+        if instance is not None:
+            return instance
+        return cls(pk=cls.SINGLETON_PK)
+
+    @property
+    def effective_home_seo_title(self) -> str:
+        return (self.home_seo_title or "").strip() or DEFAULT_HOME_SEO_TITLE
+
+    @property
+    def effective_home_seo_description(self) -> str:
+        return (
+            (self.home_seo_description or "").strip()
+            or (self.default_seo_description or "").strip()
+            or DEFAULT_SEO_DESCRIPTION
+        )
+
+    @property
+    def effective_projects_seo_title(self) -> str:
+        return (self.projects_seo_title or "").strip() or DEFAULT_PROJECTS_SEO_TITLE
+
+    @property
+    def effective_projects_seo_description(self) -> str:
+        return (
+            (self.projects_seo_description or "").strip()
+            or (self.default_seo_description or "").strip()
+            or DEFAULT_SEO_DESCRIPTION
+        )
+
+    def clean_fields(self, exclude=None):
+        excluded = set(exclude or ())
+        _normalize_outer_whitespace(
+            self,
+            [f for f in self.EDITORIAL_TEXT_FIELDS if f not in excluded],
+        )
+        super().clean_fields(exclude=exclude)
+
+    def clean(self):
+        if self.pk not in (None, self.SINGLETON_PK):
+            raise ValidationError(
+                "SiteContent is a singleton and must use primary key 1."
+            )
+
+    def save(
+        self, force_insert=False, force_update=False, using=None, update_fields=None
+    ):
+        if update_fields is not None:
+            update_fields = frozenset(update_fields)
+        if self.pk is None:
+            self.pk = self.SINGLETON_PK
+        _normalize_outer_whitespace(
+            self, self.EDITORIAL_TEXT_FIELDS, update_fields=update_fields
+        )
+        super().save(
+            force_insert=force_insert,
+            force_update=force_update,
+            using=using,
+            update_fields=update_fields,
+        )
+
+    def __str__(self):
+        return "Site content"
+
+
 class Project(models.Model):
+    EDITORIAL_TEXT_FIELDS = ("seo_title", "seo_description")
+
     # Basic project information
     title = models.CharField(max_length=200)
 
@@ -257,8 +552,39 @@ class Project(models.Model):
         help_text="Link to the project's PyPI package (if applicable).",
     )
 
+    # SEO
+    seo_title = models.CharField(
+        max_length=120,
+        blank=True,
+        default="",
+        verbose_name="SEO title",
+        help_text=(
+            "Optional full plain-text HTML page title for this project page "
+            "(max 120 characters). Leave blank to use the default project title format."
+        ),
+    )
+
+    seo_description = models.CharField(
+        max_length=160,
+        blank=True,
+        default="",
+        verbose_name="SEO description",
+        help_text=(
+            "Optional plain-text meta description for this project page "
+            "(max 160 characters). Leave blank to generate from the project description."
+        ),
+    )
+
     def get_absolute_url(self):
         return reverse("home/project_detail", args=[self.slug])
+
+    def clean_fields(self, exclude=None):
+        excluded = set(exclude or ())
+        _normalize_outer_whitespace(
+            self,
+            [f for f in self.EDITORIAL_TEXT_FIELDS if f not in excluded],
+        )
+        super().clean_fields(exclude=exclude)
 
     def clean(self):
         errors = {}
@@ -278,6 +604,9 @@ class Project(models.Model):
     ):
         if update_fields is not None:
             update_fields = frozenset(update_fields)
+        _normalize_outer_whitespace(
+            self, self.EDITORIAL_TEXT_FIELDS, update_fields=update_fields
+        )
         if update_fields is None or "image" in update_fields:
             validate_pending_image(self.image)
 

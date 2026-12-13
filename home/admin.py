@@ -6,6 +6,7 @@ import json
 
 from django.contrib import admin
 from django.contrib.admin.utils import unquote
+from django.contrib.admin.widgets import AdminTextareaWidget
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse, QueryDict
 from django.urls import path, reverse
@@ -16,7 +17,7 @@ from .markdown import (
     render_markdown,
     validate_markdown_size,
 )
-from .models import Profile, Project
+from .models import Profile, Project, SiteContent
 
 MAX_PREVIEW_REQUEST_BYTES = 1024 * 1024  # 1 MiB (allows JSON/form serialization overhead)
 
@@ -183,6 +184,112 @@ class MarkdownPreviewAdminMixin:
 @admin.register(Profile)
 class ProfileAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
     markdown_field_name = "bio"
+    fieldsets = (
+        (
+            "Identity",
+            {
+                "fields": (
+                    "name",
+                    "profile_image",
+                    "professional_role",
+                )
+            },
+        ),
+        (
+            "Homepage hero",
+            {
+                "fields": (
+                    "hero_headline",
+                    "introduction",
+                )
+            },
+        ),
+        (
+            "About me",
+            {
+                "fields": (
+                    "about_me_intro",
+                    "bio",
+                    "rendered_markdown_preview",
+                    "skills",
+                )
+            },
+        ),
+        (
+            "Contact & social",
+            {
+                "fields": (
+                    "email",
+                    "phone",
+                    "linkedin",
+                    "github",
+                )
+            },
+        ),
+    )
+
+
+@admin.register(SiteContent)
+class SiteContentAdmin(admin.ModelAdmin):
+    actions = None
+    list_display = ("__str__", "home_about_heading", "projects_heading")
+    fieldsets = (
+        (
+            "Homepage sections",
+            {
+                "fields": (
+                    "home_about_heading",
+                    "home_projects_heading",
+                    "home_projects_intro",
+                    "home_contact_heading",
+                    "home_contact_intro",
+                )
+            },
+        ),
+        (
+            "Projects listing page",
+            {
+                "fields": (
+                    "projects_heading",
+                    "projects_intro",
+                )
+            },
+        ),
+        (
+            "SEO",
+            {
+                "fields": (
+                    "default_seo_description",
+                    "home_seo_title",
+                    "home_seo_description",
+                    "projects_seo_title",
+                    "projects_seo_description",
+                )
+            },
+        ),
+    )
+
+    _TEXTAREA_FIELDS = frozenset(
+        {
+            "home_projects_intro",
+            "home_contact_intro",
+            "projects_intro",
+            "default_seo_description",
+            "home_seo_description",
+            "projects_seo_description",
+        }
+    )
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        if db_field.name in self._TEXTAREA_FIELDS:
+            kwargs["widget"] = AdminTextareaWidget(attrs={"rows": 3})
+        return super().formfield_for_dbfield(db_field, request, **kwargs)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Project)
@@ -192,3 +299,60 @@ class ProjectAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
     list_editable = ("is_featured",)
     list_filter = ("is_featured", "date_completed")
     search_fields = ("title",)
+    fieldsets = (
+        (
+            "Basic information",
+            {
+                "fields": (
+                    "title",
+                    "slug",
+                    "date_completed",
+                    "is_featured",
+                )
+            },
+        ),
+        (
+            "Project card",
+            {
+                "fields": (
+                    "image",
+                    "list_summary",
+                )
+            },
+        ),
+        (
+            "Project detail",
+            {
+                "fields": (
+                    "hero_text",
+                    "detail_description",
+                    "rendered_markdown_preview",
+                    "skills",
+                )
+            },
+        ),
+        (
+            "External links",
+            {
+                "fields": (
+                    "link",
+                    "project_github",
+                    "pypi_url",
+                )
+            },
+        ),
+        (
+            "SEO",
+            {
+                "fields": (
+                    "seo_title",
+                    "seo_description",
+                )
+            },
+        ),
+    )
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        if db_field.name == "seo_description":
+            kwargs["widget"] = AdminTextareaWidget(attrs={"rows": 3})
+        return super().formfield_for_dbfield(db_field, request, **kwargs)
