@@ -32,6 +32,15 @@ DEFAULT_SEO_DESCRIPTION = (
 )
 DEFAULT_HOME_SEO_TITLE = "Home"
 DEFAULT_PROJECTS_SEO_TITLE = "Projects"
+SEO_TITLE_LIMIT = 120
+SEO_DESCRIPTION_LIMIT = 160
+
+
+def _seo_override(value: str | None, limit: int) -> str:
+    value = (value or "").strip()
+    if len(value) > limit:
+        return ""
+    return " ".join(value.split())
 
 
 def _normalize_outer_whitespace(instance, field_names, update_fields=None):
@@ -353,7 +362,7 @@ class SiteContent(models.Model):
 
     # SEO
     default_seo_description = models.CharField(
-        max_length=160,
+        max_length=SEO_DESCRIPTION_LIMIT,
         default=DEFAULT_SEO_DESCRIPTION,
         verbose_name="Default SEO description",
         help_text=(
@@ -362,7 +371,7 @@ class SiteContent(models.Model):
         ),
     )
     home_seo_title = models.CharField(
-        max_length=120,
+        max_length=SEO_TITLE_LIMIT,
         blank=True,
         default="",
         verbose_name="Home SEO title",
@@ -372,7 +381,7 @@ class SiteContent(models.Model):
         ),
     )
     home_seo_description = models.CharField(
-        max_length=160,
+        max_length=SEO_DESCRIPTION_LIMIT,
         blank=True,
         default="",
         verbose_name="Home SEO description",
@@ -382,7 +391,7 @@ class SiteContent(models.Model):
         ),
     )
     projects_seo_title = models.CharField(
-        max_length=120,
+        max_length=SEO_TITLE_LIMIT,
         blank=True,
         default="",
         verbose_name="Projects SEO title",
@@ -392,7 +401,7 @@ class SiteContent(models.Model):
         ),
     )
     projects_seo_description = models.CharField(
-        max_length=160,
+        max_length=SEO_DESCRIPTION_LIMIT,
         blank=True,
         default="",
         verbose_name="Projects SEO description",
@@ -421,27 +430,38 @@ class SiteContent(models.Model):
         return cls(pk=cls.SINGLETON_PK)
 
     @property
-    def effective_home_seo_title(self) -> str:
-        return (self.home_seo_title or "").strip() or DEFAULT_HOME_SEO_TITLE
-
-    @property
-    def effective_home_seo_description(self) -> str:
+    def effective_default_seo_description(self) -> str:
         return (
-            (self.home_seo_description or "").strip()
-            or (self.default_seo_description or "").strip()
+            _seo_override(self.default_seo_description, SEO_DESCRIPTION_LIMIT)
             or DEFAULT_SEO_DESCRIPTION
         )
 
     @property
+    def effective_home_seo_title(self) -> str:
+        return (
+            _seo_override(self.home_seo_title, SEO_TITLE_LIMIT)
+            or DEFAULT_HOME_SEO_TITLE
+        )
+
+    @property
+    def effective_home_seo_description(self) -> str:
+        return (
+            _seo_override(self.home_seo_description, SEO_DESCRIPTION_LIMIT)
+            or self.effective_default_seo_description
+        )
+
+    @property
     def effective_projects_seo_title(self) -> str:
-        return (self.projects_seo_title or "").strip() or DEFAULT_PROJECTS_SEO_TITLE
+        return (
+            _seo_override(self.projects_seo_title, SEO_TITLE_LIMIT)
+            or DEFAULT_PROJECTS_SEO_TITLE
+        )
 
     @property
     def effective_projects_seo_description(self) -> str:
         return (
-            (self.projects_seo_description or "").strip()
-            or (self.default_seo_description or "").strip()
-            or DEFAULT_SEO_DESCRIPTION
+            _seo_override(self.projects_seo_description, SEO_DESCRIPTION_LIMIT)
+            or self.effective_default_seo_description
         )
 
     def clean_fields(self, exclude=None):
@@ -554,7 +574,7 @@ class Project(models.Model):
 
     # SEO
     seo_title = models.CharField(
-        max_length=120,
+        max_length=SEO_TITLE_LIMIT,
         blank=True,
         default="",
         verbose_name="SEO title",
@@ -565,7 +585,7 @@ class Project(models.Model):
     )
 
     seo_description = models.CharField(
-        max_length=160,
+        max_length=SEO_DESCRIPTION_LIMIT,
         blank=True,
         default="",
         verbose_name="SEO description",
@@ -574,6 +594,14 @@ class Project(models.Model):
             "(max 160 characters). Leave blank to generate from the project description."
         ),
     )
+
+    @property
+    def effective_seo_title_override(self) -> str:
+        return _seo_override(self.seo_title, SEO_TITLE_LIMIT)
+
+    @property
+    def effective_seo_description_override(self) -> str:
+        return _seo_override(self.seo_description, SEO_DESCRIPTION_LIMIT)
 
     def get_absolute_url(self):
         return reverse("home/project_detail", args=[self.slug])
