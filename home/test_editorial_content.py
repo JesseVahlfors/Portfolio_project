@@ -571,5 +571,5 @@ def test_postgres_migration_from_0018_preserves_synthetic_records_without_hooks(
         assert RevertedProfile.objects.get(pk=profile.pk).bio == migrated_profile.bio
         assert RevertedProject.objects.get(pk=project.pk).slug == "JSON-Parser"
     finally:
-        # Restore the latest home schema after testing the original M2 migrations.
-        MigrationExecutor(connection).migrate([("home", "0021_alter_project_link")])
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())

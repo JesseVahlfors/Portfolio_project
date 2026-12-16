@@ -1,12 +1,23 @@
 import logging
 from functools import partial
+from uuid import UUID, uuid4
 
 from django.core.exceptions import ValidationError
+from django.core.validators import (
+    MaxValueValidator,
+    ProhibitNullCharactersValidator,
+    RegexValidator,
+)
 from django.db import models, router, transaction
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.text import slugify
 
-from .markdown import validate_markdown_size
+from .markdown import (
+    WorkflowMarkdownMode,
+    validate_markdown_size,
+    validate_workflow_markdown,
+)
 from .profile_images import delete_image, prepare_profile_upload
 from .project_links import PROJECT_LINK_MAX_LENGTH, validate_project_link
 from .validators import validate_pending_image
@@ -666,3 +677,254 @@ def image_is_referenced(name, using):
         Profile._base_manager.using(using).filter(profile_image=name).exists()
         or Project._base_manager.using(using).filter(image=name).exists()
     )
+
+
+WORKFLOW_POSITION_MAX = 1_000_000
+WORKFLOW_POSITION_STEP = 10
+WORKFLOW_IMAGE_PREFIX = "workflow_images/uploads/"
+
+
+class WorkflowBlock(models.Model):
+    class Type(models.TextChoices):
+        HEADING = "heading", "Heading"
+        MARKDOWN = "markdown", "Markdown"
+        IMAGE = "image", "Image"
+
+    class ImageLayout(models.TextChoices):
+        STANDARD = "standard", "Standard"
+        WIDE = "wide", "Wide"
+        PAIRED = "paired", "Paired"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    block_type = models.CharField(max_length=8, choices=Type.choices)
+    position = models.PositiveIntegerField(
+        validators=[MaxValueValidator(WORKFLOW_POSITION_MAX)],
+        help_text="Position from 0 to 1,000,000. New blocks can append automatically.",
+    )
+    is_visible = models.BooleanField(default=True)
+
+    heading_text = models.CharField(
+        max_length=150,
+        blank=True,
+        validators=[ProhibitNullCharactersValidator()],
+        help_text="Plain text for a heading block. Maximum 150 characters.",
+    )
+    heading_level = models.PositiveSmallIntegerField(
+        choices=[(2, "H2"), (3, "H3")],
+        blank=True,
+        null=True,
+    )
+    body_markdown = models.TextField(
+        blank=True,
+        help_text=(
+            "Markdown for a Markdown block or a paired image. Markdown blocks allow "
+            "H4 through H6 headings. Paired images allow no headings. "
+            "Use separate image blocks for images. Maximum 100 KiB UTF-8."
+        ),
+    )
+    image_key = models.CharField(
+        max_length=255,
+        blank=True,
+        editable=False,
+        validators=[
+            RegexValidator(
+                regex=rf"\A{WORKFLOW_IMAGE_PREFIX}[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\Z",
+                message="Use a service-managed image key in the Workflow uploads directory.",
+                code="invalid_workflow_image_key",
+            ),
+        ],
+    )
+    image_alt = models.CharField(
+        max_length=250,
+        blank=True,
+        validators=[ProhibitNullCharactersValidator()],
+        help_text="Plain text describing the image. Maximum 250 characters.",
+    )
+    image_caption = models.CharField(
+        max_length=500,
+        blank=True,
+        validators=[ProhibitNullCharactersValidator()],
+        help_text="Optional plain-text caption. Maximum 500 characters.",
+    )
+    image_layout = models.CharField(
+        max_length=8, choices=ImageLayout.choices, blank=True
+    )
+
+    class Meta:
+        ordering = ("position", "created_at", "id")
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(position__range=(0, WORKFLOW_POSITION_MAX)),
+                name="home_workflowblock_position_range",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (
+                        models.Q(block_type="heading", heading_level__in=(2, 3))
+                        & models.Q(heading_level__isnull=False, body_markdown="")
+                        & ~models.Q(heading_text="")
+                    )
+                    | (
+                        models.Q(
+                            block_type="markdown",
+                            heading_level__isnull=True,
+                            heading_text="",
+                        )
+                        & ~models.Q(body_markdown="")
+                    )
+                )
+                & models.Q(
+                    image_key="", image_alt="", image_caption="", image_layout=""
+                )
+                | (
+                    models.Q(
+                        block_type="image", heading_level__isnull=True, heading_text=""
+                    )
+                    & ~models.Q(image_key="")
+                    & ~models.Q(image_alt="")
+                    & (
+                        (models.Q(image_layout="paired") & ~models.Q(body_markdown=""))
+                        | models.Q(
+                            image_layout__in=("standard", "wide"), body_markdown=""
+                        )
+                    )
+                ),
+                name="home_workflowblock_fields_match_type",
+            ),
+        ]
+
+    @property
+    def anchor(self) -> str | None:
+        if self.block_type == self.Type.HEADING:
+            return f"wf-section-{self.pk}"
+        return None
+
+    @classmethod
+    def next_position(cls, *, using=None) -> int:
+        """Append after all blocks in the shared collection, including hidden blocks."""
+        highest = cls.objects.using(using).aggregate(highest=models.Max("position"))[
+            "highest"
+        ]
+        position = (highest if highest is not None else 0) + WORKFLOW_POSITION_STEP
+        if position > WORKFLOW_POSITION_MAX:
+            raise ValidationError(
+                {
+                    "position": ValidationError(
+                        "Cannot append within the position limit. Choose an explicit position "
+                        "from 0 to 1,000,000.",
+                        code="workflow_position_overflow",
+                    ),
+                }
+            )
+        return position
+
+    def clean_fields(self, exclude=None):
+        excluded = set(exclude or ())
+        errors = {}
+        for field in ("position", "heading_level"):
+            if field in excluded:
+                continue
+            value = getattr(self, field)
+            if value is not None and type(value) is not int:
+                errors[field] = ValidationError("Enter an integer.", code="invalid")
+        if "image_key" not in excluded and not isinstance(self.image_key, str):
+            errors["image_key"] = ValidationError(
+                "Use a service-managed image key.", code="invalid_workflow_image_key"
+            )
+        if self._state.adding and self.position is None:
+            excluded.add("position")
+        try:
+            super().clean_fields(exclude=excluded | errors.keys())
+        except ValidationError as error:
+            errors.update(error.error_dict)
+        if errors:
+            raise ValidationError(errors)
+
+    def clean(self, *, using=None):
+        errors = {}
+        using = using or router.db_for_write(type(self), instance=self)
+        if isinstance(self.pk, UUID):
+            persisted_type = (
+                type(self)
+                ._base_manager.using(using)
+                .filter(pk=self.pk)
+                .values_list("block_type", flat=True)
+                .first()
+            )
+            if persisted_type is not None and persisted_type != self.block_type:
+                errors["block_type"] = ValidationError(
+                    "The type of an existing block cannot change.",
+                    code="immutable_workflow_block_type",
+                )
+
+        if self.block_type == self.Type.HEADING:
+            required_text = ("heading_text",)
+            allowed = {"heading_text", "heading_level"}
+            markdown_mode = None
+            if self.heading_level is None:
+                errors["heading_level"] = ValidationError(
+                    "Choose H2 or H3.", code="required"
+                )
+        elif self.block_type == self.Type.MARKDOWN:
+            required_text = ()
+            allowed = {"body_markdown"}
+            markdown_mode = WorkflowMarkdownMode.MARKDOWN
+        elif self.block_type == self.Type.IMAGE:
+            required_text = ("image_alt", "image_key")
+            allowed = {"image_key", "image_alt", "image_caption", "image_layout"}
+            markdown_mode = None
+            if not self.image_layout:
+                errors["image_layout"] = ValidationError(
+                    "Choose an image layout.", code="required"
+                )
+            if self.image_layout == self.ImageLayout.PAIRED:
+                allowed.add("body_markdown")
+                markdown_mode = WorkflowMarkdownMode.IMAGE_COMPANION
+        else:
+            if errors:
+                raise ValidationError(errors)
+            return
+
+        for field in required_text:
+            value = getattr(self, field)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                errors[field] = ValidationError(
+                    "This field is required.", code="required"
+                )
+        for field in (
+            "heading_text",
+            "heading_level",
+            "body_markdown",
+            "image_key",
+            "image_alt",
+            "image_caption",
+            "image_layout",
+        ):
+            if field not in allowed and getattr(self, field) not in ("", None):
+                errors[field] = ValidationError(
+                    "Leave this field empty for this block type and layout.",
+                    code="irrelevant_workflow_block_field",
+                )
+        if markdown_mode is not None:
+            try:
+                validate_workflow_markdown(self.body_markdown, mode=markdown_mode)
+            except ValidationError as error:
+                errors["body_markdown"] = error
+        if errors:
+            raise ValidationError(errors)
+
+    def save(
+        self, *, force_insert=False, force_update=False, using=None, update_fields=None
+    ):
+        using = using or router.db_for_write(type(self), instance=self)
+        self.clean_fields()
+        self.clean(using=using)
+        if self.position is None:
+            self.position = self.next_position(using=using)
+        super().save(
+            force_insert=force_insert,
+            force_update=force_update,
+            using=using,
+            update_fields=update_fields,
+        )

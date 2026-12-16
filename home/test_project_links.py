@@ -270,4 +270,5 @@ def test_link_metadata_migration_preserves_all_project_values():
         RevertedProject = executor.loader.project_state(old_target).apps.get_model("home", "Project")
         assert list(RevertedProject.objects.order_by("pk").values()) == before
     finally:
-        MigrationExecutor(connection).migrate(new_target)
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())

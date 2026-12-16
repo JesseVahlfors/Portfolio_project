@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from enum import StrEnum
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
@@ -10,6 +11,7 @@ import nh3
 from django.core.exceptions import ValidationError
 from django.utils.safestring import SafeString, mark_safe
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 MAX_MARKDOWN_BYTES = 102_400  # 100 KiB UTF-8
 MAX_NESTING = 20
@@ -216,15 +218,17 @@ def _build_parser() -> MarkdownIt:
     )
 
 
-def _build_cleaner() -> nh3.Cleaner:
+def _build_cleaner(tags: frozenset[str] = ALLOWED_TAGS) -> nh3.Cleaner:
     return nh3.Cleaner(
-        tags=set(ALLOWED_TAGS),
+        tags=set(tags),
         clean_content_tags=set(CLEAN_CONTENT_TAGS),
-        attributes={tag: set(attrs) for tag, attrs in ALLOWED_ATTRIBUTES.items()},
+        attributes={
+            tag: set(attrs) for tag, attrs in ALLOWED_ATTRIBUTES.items() if tag in tags
+        },
         attribute_filter=_filter_attribute,
         strip_comments=True,
         link_rel="noopener noreferrer",
-        set_tag_attribute_values={"img": {"loading": "lazy"}},
+        set_tag_attribute_values={"img": {"loading": "lazy"}} if "img" in tags else {},
         url_schemes=set(ALLOWED_URL_SCHEMES),
         url_relative=_filter_relative_url,
     )
@@ -263,6 +267,94 @@ def render_markdown(value: str | None) -> SafeString:
     )
     sanitized_html = _HTML_CLEANER.clean(rendered_html)
     return mark_safe(sanitized_html)
+
+
+class WorkflowMarkdownMode(StrEnum):
+    MARKDOWN = "markdown"
+    IMAGE_COMPANION = "image_companion"
+
+
+_WORKFLOW_HEADINGS = {
+    WorkflowMarkdownMode.MARKDOWN: frozenset({"h4", "h5", "h6"}),
+    WorkflowMarkdownMode.IMAGE_COMPANION: frozenset(),
+}
+_WORKFLOW_BASE_TAGS = ALLOWED_TAGS - {"img", "h2", "h3", "h4", "h5", "h6"}
+_WORKFLOW_CLEANERS = {
+    mode: _build_cleaner(_WORKFLOW_BASE_TAGS | headings)
+    for mode, headings in _WORKFLOW_HEADINGS.items()
+}
+WORKFLOW_MARKDOWN_FALLBACK_HTML = "<p>This content is unavailable.</p>"
+
+
+def _validate_workflow_tokens(
+    tokens: list[Token], allowed_headings: frozenset[str]
+) -> None:
+    for token in tokens:
+        if token.type == "image":
+            raise ValidationError(
+                "Use a separate image block to add an image.",
+                code="workflow_markdown_image",
+            )
+        if token.type == "heading_open" and token.tag not in allowed_headings:
+            message = (
+                "Use only H4, H5, or H6 headings in a Markdown block."
+                if allowed_headings
+                else "Image companion Markdown cannot contain headings."
+            )
+            raise ValidationError(message, code="workflow_markdown_heading")
+        if token.children:
+            _validate_workflow_tokens(token.children, allowed_headings)
+
+
+def _parse_workflow_markdown(
+    value: str | None, mode: WorkflowMarkdownMode
+) -> tuple[list[Token], dict]:
+    try:
+        validate_markdown_size(value)
+    except UnicodeEncodeError as error:
+        raise ValidationError(
+            "Enter valid UTF-8 Markdown.", code="invalid_unicode"
+        ) from error
+    if not value or not value.strip():
+        raise ValidationError("Enter Markdown content.", code="required")
+    if "\x00" in value:
+        raise ValidationError(
+            "Markdown cannot contain null characters.", code="null_characters"
+        )
+
+    env: dict = {}
+    tokens = _MARKDOWN_PARSER.parse(value, env)
+    _validate_workflow_tokens(tokens, _WORKFLOW_HEADINGS[mode])
+    return tokens, env
+
+
+def validate_workflow_markdown(
+    value: str | None, *, mode: WorkflowMarkdownMode | str
+) -> None:
+    """Validate the shared WorkflowBlock body against its authoring policy."""
+    _parse_workflow_markdown(value, WorkflowMarkdownMode(mode))
+
+
+def preview_workflow_markdown(
+    value: str | None, *, mode: WorkflowMarkdownMode | str
+) -> SafeString:
+    """Render a preview or raise the same validation errors as authoring."""
+    mode = WorkflowMarkdownMode(mode)
+    tokens, env = _parse_workflow_markdown(value, mode)
+    rendered_html = _MARKDOWN_PARSER.renderer.render(
+        tokens, _MARKDOWN_PARSER.options, env
+    )
+    return mark_safe(_WORKFLOW_CLEANERS[mode].clean(rendered_html))
+
+
+def render_workflow_markdown(
+    value: str | None, *, mode: WorkflowMarkdownMode | str
+) -> SafeString:
+    """Render stored Workflow Markdown with a generic fallback for invalid content."""
+    try:
+        return preview_workflow_markdown(value, mode=mode)
+    except ValidationError:
+        return mark_safe(WORKFLOW_MARKDOWN_FALLBACK_HTML)
 
 
 _BLOCK_TAGS = frozenset(
