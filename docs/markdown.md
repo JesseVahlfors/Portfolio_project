@@ -126,3 +126,36 @@ recorded in issue `#53` (`GHSA-gj48-438w-jh9v`, `GHSA-8rfp-98v4-mmr6`,
 `CVE-2026-145194`). Issue `#53` remains open for the six unrelated residual
 packages (`requests`, `idna`, `Jinja2`, `djangorestframework_simplejwt`,
 `Pygments`, and `pytest`).
+
+## Workflow blocks
+
+Workflow uses one shared collection ordered by `position`, `created_at`, and
+UUID. Positions can tie and must be integers from 0 to 1,000,000. Saving a new
+block with the position omitted appends at the largest position plus 10, or
+at 10 for an empty collection. The largest position includes hidden blocks.
+If the next position would exceed the limit, supply an explicit in-range
+position. When restoring a block, pass its original UUID and creation time.
+Heading anchors use `wf-section-<uuid>` and survive edits and reordering.
+
+Heading text, image alt text, and captions are plain text. Escape them at
+the presentation boundary. Image references are relative storage keys under
+`workflow_images/uploads/` with a single safe filename. Only the image service
+supplies those keys. Model validation checks the reference syntax without
+accessing storage. Use validated instance writes for block content. Django bulk
+operations bypass Python validators, with database checks covering position
+and field combinations.
+
+Use the `markdown` mode for ordinary Workflow Markdown and `image_companion`
+for a paired image's companion. Both share the 100 KiB UTF-8 limit, reject
+parsed image tokens, and escape raw HTML. Ordinary blocks allow H4 through H6
+and companions allow no headings. Code literals are supported in both modes.
+`preview_workflow_markdown` raises the model's Markdown validation errors
+for an invalid value. A future preview endpoint maps those errors to HTTP 400.
+`render_workflow_markdown` displays a generic fallback for an invalid stored
+value. Profile and Project call the existing `render_markdown` entry point.
+
+Migration `home.0022_workflowblock` creates an empty table. Reversing it drops
+the Workflow block table and all its rows. Export any Workflow data that needs
+to be retained before reversing. Existing Profile, Project, and SiteContent
+rows are preserved in both directions. The migration neither reads nor deletes
+media objects.
