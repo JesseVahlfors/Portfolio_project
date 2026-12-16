@@ -125,3 +125,40 @@ deletion from the logs, pause and drain image writes, then confirm that neither
 Profile nor Project references the exact key. This avoids mistaking an in-flight
 upload for an orphan. Legacy objects outside that prefix are excluded from the
 report.
+
+### Workflow image staging
+
+`home.workflow_images.stage_workflow_image` accepts a Django upload and checks
+the decoded format. It accepts a single PNG, JPEG, or WebP frame up to 5 MiB
+and 4096 × 4096 pixels. It applies orientation at full resolution and encodes
+fresh pixels, preserving transparency and discarding identifying metadata.
+It uses optimized PNG, strict lossless WebP, or RGB JPEG at quality 90 in
+the input format. The buffer rejects output over 5 MiB with export guidance.
+Pillow's WebP encoder assembles one encoded frame in memory before writing it
+to the buffer, so the input pixel limit also bounds native encoding work.
+
+The service writes to a fresh UUID-based key under `workflow_images/uploads/`.
+It validates the actual name returned by storage against the model field and
+the new upload's UUID, including a storage collision suffix if present. The
+production Workflow storage alias shares the media location and sets finite
+connection and read timeouts, a single request attempt, and collision checks.
+Each object fits in a single upload request. Local development and tests can
+use the configured default filesystem storage.
+
+T03 callers validate permission, the proposed mutation and obvious limits
+before staging. Stage new bytes before taking the mutation lock or entering
+the outer database transaction. Under the lock, recheck permission, limits and
+the mutation's preconditions. Use the staged result's `key` as the new reference.
+Copy edits, visibility changes and block deletion need no storage probes or
+deletions for existing keys. Old keys remain available for history and restoration.
+Editor payloads supply uploads. The service supplies storage references.
+
+After a definite failure, once the caller can rule out every live or historical
+reference to the staged object, call `discard_after_failure()` outside the
+transaction. It deletes only that new object and reports cleanup failure with
+`False` and a log containing the key. If the commit or reference status is
+uncertain, call `retain_if_uncertain()` to report the retained key for later
+reconciliation. A failed storage write or an invalid storage response logs
+the candidate key and leaves any possible object untouched. Before removing
+a reported candidate, pause and drain writes and verify the exact object and
+its references against live blocks and retained history.

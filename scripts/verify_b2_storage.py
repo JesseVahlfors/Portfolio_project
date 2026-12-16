@@ -20,7 +20,7 @@ from uuid import uuid4
 
 import boto3
 from b2sdk.v2 import B2Api, InMemoryAccountInfo
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image
 
 REQUIRED_TEST_ENV_VARS = (
@@ -34,6 +34,10 @@ FORBIDDEN_ADMIN_CAPABILITIES = frozenset(
     {"deleteBuckets", "writeKeys", "deleteKeys", "listKeys"}
 )
 REQUIRED_DATA_CAPABILITIES = frozenset({"readFiles", "writeFiles", "deleteFiles"})
+S3_DENIAL_CODES = frozenset({"403", "AccessDenied", "Forbidden"})
+S3_REGION_ERROR_CODES = frozenset(
+    {"PermanentRedirect", "TemporaryRedirect", "AuthorizationHeaderMalformed", "IncorrectEndpoint"}
+)
 
 
 class B2VerificationError(RuntimeError):
@@ -225,8 +229,31 @@ def verify_credential_isolation(
         ):
             try:
                 probe()
-            except ClientError:
-                continue
+            except ClientError as exc:
+                metadata = exc.response.get("ResponseMetadata", {})
+                status = metadata.get("HTTPStatusCode")
+                code = str(exc.response.get("Error", {}).get("Code", ""))
+                region = metadata.get("HTTPHeaders", {}).get("x-amz-bucket-region")
+                context = f"S3 {op_name} on forbidden bucket '{forbidden_bucket}'"
+                if (
+                    status in {301, 307}
+                    or code in S3_REGION_ERROR_CODES
+                    or (region and region != config.region_name)
+                ):
+                    raise B2IsolationError(
+                        f"{context} returned a redirect, region mismatch, or malformed "
+                        "authorization. Use an existing forbidden control bucket in the "
+                        "isolated test bucket's region and verify the endpoint and signing region."
+                    ) from exc
+                if status == 403 and code in S3_DENIAL_CODES:
+                    continue
+                raise B2IsolationError(
+                    f"{context} did not confirm access denial (HTTP {status}, code {code!r})."
+                ) from exc
+            except BotoCoreError as exc:
+                raise B2IsolationError(
+                    f"S3 {op_name} on forbidden bucket '{forbidden_bucket}' could not be completed."
+                ) from exc
             raise B2IsolationError(
                 f"S3 {op_name} succeeded on forbidden bucket '{forbidden_bucket}'; "
                 "credential is not isolated."
@@ -253,7 +280,7 @@ def _object_exists_in_b2(s3_client, bucket_name: str, full_key: str) -> bool:
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
         status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-        if status == 404 or code in {"404", "NoSuchKey", "NotFound"}:
+        if status == 404 and code in {"404", "NoSuchKey", "NotFound"}:
             return False
         raise
 

@@ -7,6 +7,7 @@ import os
 
 import dj_database_url
 from boto3 import session
+from botocore.config import Config
 
 from .base import *
 
@@ -74,6 +75,21 @@ boto3_session._session.set_config_variable(
 STORAGES = {
     "default": {
         "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
+    },
+    "workflow_images": {
+        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
+        "OPTIONS": {
+            "file_overwrite": False,
+            "client_config": Config(
+                connect_timeout=3,
+                read_timeout=10,
+                # An ambiguous PUT must not be replayed against a versioned bucket.
+                retries={"mode": "standard", "total_max_attempts": 1},
+                s3={"addressing_style": AWS_S3_ADDRESSING_STYLE},
+                request_checksum_calculation=AWS_REQUEST_CHECKSUM_CALCULATION,
+                response_checksum_validation=AWS_RESPONSE_CHECKSUM_VALIDATION,
+            ),
+        },
     },
     "staticfiles": {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
