@@ -79,7 +79,10 @@ to auto-deploy.
     readback, and cleanup against the isolated test bucket using
     `python -m scripts.verify_b2_storage --confirm-isolated-b2-test` with
     dedicated `B2_ISOLATED_TEST_*` credentials and `B2_FORBIDDEN_BUCKETS`
-    naming the production media bucket (never production keys).
+    naming an existing isolated control bucket in the same region. The test
+    key must be active, scoped to the isolated test bucket and compatible with
+    the test prefix. Native authorization must confirm bucket scope, required
+    data capabilities and absence of forbidden administrative capabilities.
   - During the authorized release, swap Render's `B2_APPLICATION_KEY_ID` and
     `B2_APPLICATION_KEY` to the new least-privilege production key scoped only
     to the production media bucket. Keep the previous overprivileged
@@ -92,6 +95,21 @@ to auto-deploy.
     snapshots that still reference the revoked key will break media reads,
     uploads, and deletes unless the new least-privilege production B2 key (or a
     newly provisioned replacement key) remains configured in Render.
+- **Workflow image storage release gate (M3-T02+):** Obtain separate owner
+  authorization for live verification on disposable B2 resources, outside CI
+  and without production credentials or services. Prove the isolated key is
+  valid against the intended bucket, region and prefix. Confirm `HeadObject`
+  reports a known missing key as absent, an uploaded object as present, and
+  the object as absent again after test cleanup. Exercise Workflow staging
+  with the production-equivalent storage options pointed at the isolated
+  prefix. Verify full-resolution readback, the returned key, and cleanup of a
+  staged object that has no references.
+  Both `HeadBucket` and `ListObjectsV2` must confirm authorization denial on
+  a separately established, existing same-region isolated control bucket.
+  Missing buckets, malformed requests, region redirects or mismatches, and
+  transient or unexpected errors leave the gate incomplete. A cross-region
+  response requires a correctly configured same-region control and a rerun.
+  Record non-secret results in the private release record.
 - **Manual release and live smoke checks:**
   - Trigger the manual release only after explicit owner authorization. Check
     the release logs for pinned Python/Node versions, lockfile-based Tailwind

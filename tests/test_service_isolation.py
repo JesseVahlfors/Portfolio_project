@@ -247,6 +247,7 @@ def test_production_settings_parse_env_overrides_in_isolation(tmp_path, use_over
         ):
             django.setup()
             from django.conf import settings
+            from django.core.files.storage import storages
 
             assert settings.DEBUG is False
             assert settings.STORAGES["default"]["BACKEND"] == "storages.backends.s3boto3.S3Boto3Storage"
@@ -254,6 +255,14 @@ def test_production_settings_parse_env_overrides_in_isolation(tmp_path, use_over
                 settings.STORAGES["staticfiles"]["BACKEND"]
                 == "whitenoise.storage.CompressedManifestStaticFilesStorage"
             )
+            workflow_storage = storages["workflow_images"]
+            assert workflow_storage.location == storages["default"].location
+            assert workflow_storage.bucket_name == storages["default"].bucket_name
+            assert workflow_storage.file_overwrite is False
+            assert workflow_storage.client_config.connect_timeout == 3
+            assert workflow_storage.client_config.read_timeout == 10
+            assert workflow_storage.client_config.retries["total_max_attempts"] == 1
+            assert workflow_storage.transfer_config.multipart_threshold > 5 * 1024 * 1024
             use_overrides = {use_overrides!r}
             if use_overrides:
                 assert settings.SECURE_PROXY_SSL_HEADER == ("HTTP_X_FORWARDED_PROTO", "https")
