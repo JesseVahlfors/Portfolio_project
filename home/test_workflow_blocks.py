@@ -319,4 +319,5 @@ def test_additive_postgresql_migration_preserves_existing_rows_forward_and_rever
         MigrationExecutor(connection).migrate(new_target)
         assert not WorkflowBlock.objects.exists()
     finally:
-        MigrationExecutor(connection).migrate(new_target)
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
