@@ -48,6 +48,22 @@ to auto-deploy.
     ignored because `prod.py` hardcodes `DEBUG = False`; keep
     `AWS_REQUEST_CHECKSUM_CALCULATION` and `AWS_RESPONSE_CHECKSUM_VALIDATION`,
     which `prod.py` reads.)
+- **Workflow history migration and rollback (0023):**
+  - Before applying 0023 during an authorized release, confirm the verified
+    database and media backups and pause and drain all Workflow writers.
+    Confirm with a read-only check that `home_workflowblock` is empty,
+    including hidden rows. The migration enforces this check before seeding
+    empty revision 0.
+  - If any blocks exist, stop the release and preserve the rows, media and
+    backups. Obtain a separately reviewed recovery decision from Jesse
+    before retrying. Migration 0023 rolls back its schema changes on
+    rejection and leaves the existing rows intact.
+  - Before reversing 0023, pause Workflow writes and verify a restorable
+    backup that includes recovery history. Schema reversal removes revisions,
+    checkpoints and the state pointer while preserving live blocks and
+    media. Reapplying 0023 with those blocks still present aborts. Preserve
+    the surviving content and recover a consistent database state through
+    the separately reviewed plan before retrying.
 - **Trusted proxy boundary gate and staged HSTS:**
   - Verify the HTTPS scheme Django will receive before releasing behind Render.
     [Render terminates TLS at its edge](https://render.com/docs/web-services#connecting-from-the-public-internet)
@@ -83,6 +99,10 @@ to auto-deploy.
     key must be active, scoped to the isolated test bucket and compatible with
     the test prefix. Native authorization must confirm bucket scope, required
     data capabilities and absence of forbidden administrative capabilities.
+    Record the credential-isolation and Profile success lines as evidence for
+    this cutover prerequisite. The command above runs the Profile checks only.
+    If a separately authorized combined run later fails its Workflow checks,
+    its completed isolation and Profile results still apply to this prerequisite.
   - During the authorized release, swap Render's `B2_APPLICATION_KEY_ID` and
     `B2_APPLICATION_KEY` to the new least-privilege production key scoped only
     to the production media bucket. Keep the previous overprivileged
@@ -95,20 +115,28 @@ to auto-deploy.
     snapshots that still reference the revoked key will break media reads,
     uploads, and deletes unless the new least-privilege production B2 key (or a
     newly provisioned replacement key) remains configured in Render.
-- **Workflow image storage release gate (M3-T02+):** Obtain separate owner
+- **Workflow image storage release gate (M3-T07):** Obtain separate owner
   authorization for live verification on disposable B2 resources, outside CI
-  and without production credentials or services. Prove the isolated key is
-  valid against the intended bucket, region and prefix. Confirm `HeadObject`
-  reports a known missing key as absent, an uploaded object as present, and
-  the object as absent again after test cleanup. Exercise Workflow staging
-  with the production-equivalent storage options pointed at the isolated
-  prefix. Verify full-resolution readback, the returned key, and cleanup of a
-  staged object that has no references.
+  and without production credentials or services. Provision disposable local
+  PostgreSQL using the test role in `docker/postgres/init-test.sql`. Set the
+  `B2_ISOLATED_TEST_*` variables for an active key restricted to the isolated
+  bucket and configured prefix under `media/`. Set `B2_FORBIDDEN_BUCKETS` to an
+  existing isolated control bucket in the same region. Review the target,
+  permissions and prefix, then invoke
+  `python -m scripts.verify_b2_storage --confirm-isolated-b2-test --verify-workflow`.
   Both `HeadBucket` and `ListObjectsV2` must confirm authorization denial on
-  a separately established, existing same-region isolated control bucket.
+  that control bucket before the verifier stages any data. Each run uses a
+  fresh subprefix. Verify Workflow full-resolution readback, replacement with
+  retention of the old key, restore and undo through the service's bounded
+  `HeadObject` probes, absence for a known missing key, and absence after
+  cleanup of the run's tracked Workflow test objects.
   Missing buckets, malformed requests, region redirects or mismatches, and
   transient or unexpected errors leave the gate incomplete. A cross-region
   response requires a correctly configured same-region control and a rerun.
+  Complete the T07 gate only when this invocation exits successfully and
+  reports `Verified Workflow` with its isolated run prefix. A Profile-only
+  success or a combined run that exits with a Workflow error leaves T07 open,
+  even if it already reported successful isolation and Profile checks.
   Record non-secret results in the private release record.
 - **Manual release and live smoke checks:**
   - Trigger the manual release only after explicit owner authorization. Check

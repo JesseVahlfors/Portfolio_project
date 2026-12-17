@@ -145,8 +145,8 @@ connection and read timeouts, a single request attempt, and collision checks.
 Each object fits in a single upload request. Local development and tests can
 use the configured default filesystem storage.
 
-T03 callers validate permission, the proposed mutation and obvious limits
-before staging. Stage new bytes before taking the mutation lock or entering
+The mutation service validates permission, the proposed change and obvious limits
+before staging. It stages new bytes before taking the mutation lock or entering
 the outer database transaction. Under the lock, recheck permission, limits and
 the mutation's preconditions. Use the staged result's `key` as the new reference.
 Copy edits, visibility changes and block deletion need no storage probes or
@@ -162,3 +162,80 @@ reconciliation. A failed storage write or an invalid storage response logs
 the candidate key and leaves any possible object untouched. Before removing
 a reported candidate, pause and drain writes and verify the exact object and
 its references against live blocks and retained history.
+
+### Workflow page history and recovery
+
+`home.workflow_mutations` is the write boundary for the shared Workflow page.
+It accepts an active superuser and an expected revision number for every write.
+Call it in autocommit mode. A later admin integration also needs Django admin's
+staff check and must call the service outside any admin transaction. Use
+`add_block`, `change_block`, `reorder_blocks` and `delete_block` for live
+edits. Position assignments cover hidden blocks as well as visible blocks.
+`create_checkpoint` adds a trimmed, case-sensitive unique name to the current
+revision. `current_workflow_revision` and `workflow_history` are owner-only
+reads and the history listing uses 25 revisions per page. The recovery models
+have no default permissions and none of these models has a writable admin.
+
+Migration 0023 requires an empty WorkflowBlock table, including hidden blocks.
+It holds a PostgreSQL table lock through commit while checking the precondition
+and seeding empty revision 0 and its singleton state. A populated table aborts
+the migration and rolls back the new recovery tables while preserving the live
+rows and their stored media. Keep Workflow writes paused, preserve the data,
+and obtain a separately reviewed recovery decision before retrying.
+A first write after a database flush can initialize both rows together. PostgreSQL
+serializes writes on the singleton with a three-second acquisition deadline.
+Under that lock the service checks the expected revision and compares the
+live page with the latest snapshot. Version 1 is ordered JSON containing
+every Workflow block, including hidden blocks, original UUIDs, UTC creation
+timestamps, positions, content fields and media keys. The service hashes the
+canonical UTF-8 bytes with SHA-256. A changed page, its post-change snapshot
+and the state pointer commit together. No-op edits leave the pointer and
+content timestamp unchanged. Checkpoints share the existing payload and
+leave both values unchanged. Revision and checkpoint metadata capture the
+actor's username even if the account is later removed.
+
+The service counts hidden blocks, paired-image companion Markdown and all
+retained media keys. The ceilings are 100 blocks, 20 images, 100 KiB per
+Markdown value, 256 KiB Markdown across the page, 200 retained revisions
+including revision 0, 100 distinct retained image keys and 100 checkpoint
+names of up to 100 characters. Write results report usage at 80% of these
+content, history and checkpoint counts or sizes. An explicit owner restore
+can append a revision beyond the revision ceiling. Ordinary content changes
+that would append a revision remain blocked at that ceiling. The service
+does not prune history or reclaim historical media.
+
+`restore_revision` validates the target and checks each distinct referenced
+object with a lightweight probe before opening the transaction. The sequential
+probe batch has one 15-second deadline. S3 uses one HEAD attempt per key, with
+connection and read timeouts sized to the remaining budget. A timed-out call
+can finish its in-flight read in a bounded worker pool. The restore fails and
+starts no further probes after the deadline. The service rechecks the target
+and expected revision under the lock before applying the page. A restore
+recreates deleted blocks with their original anchors and creation timestamps,
+removes subsequent additions and appends a snapshot. To undo, restore the
+revision that was current immediately before the restore.
+
+Direct ORM, SQL or database-tool edits bypass the service. Canonical drift
+blocks ordinary mutations, checkpoints and restore while preserving the live
+rows and history for investigation. The digest checks consistency. A writer
+with direct database access can rewrite both data and hashes, and the service
+cannot detect transient changes that leave no drift. Direct inserts can also
+bypass the singleton lock. For an incident, pause
+editorial writes, capture the live rows and retained history, and investigate
+the database and storage before making a separately reviewed recovery decision.
+Before reversing migration 0023, pause Workflow writes and secure a database
+backup with a verified restore. Reversal drops history, checkpoint metadata
+and the singleton while preserving live blocks and stored objects. Reapplying
+0023 to a table with surviving blocks aborts under the same empty-table
+precondition. Preserve those blocks and the backup until the owner has a
+separately reviewed plan to recover a consistent set of live rows and history.
+
+Use `python manage.py list_orphaned_workflow_uploads` with the intended
+database and Workflow storage to report candidate keys from
+`workflow_images/uploads/`. The report checks current and hidden rows and
+every retained snapshot before emitting candidates. If a history payload or
+listing cannot be validated, it emits no candidates. Pause and drain editorial
+writes and independently verify each exact key against live and historical
+references before any separately approved cleanup. A report can become stale
+or include an in-flight upload. Known public media URLs can persist after a
+block is hidden or deleted from the page.
