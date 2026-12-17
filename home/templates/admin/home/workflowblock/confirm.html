@@ -4,6 +4,13 @@
   {% if deleting %}
     <p>Delete {{ workflow_block.get_block_type_display|default:"this block" }}{% if block_summary %} “{{ block_summary }}”{% endif %} from the live Workflow page?</p>
     <p>Deleting creates a revision. The block can be recovered from an earlier snapshot if that snapshot's images are available.</p>
+  {% elif stale_confirmation %}
+    <p class="errornote">The Workflow page changed after this confirmation was opened.</p>
+    {% if undo %}
+      <p><a href="{{ reload_url }}">Open Workflow history</a> and select a revision to restore.</p>
+    {% else %}
+      <p><a href="{{ reload_url }}">Review a fresh restore confirmation</a> against the latest Workflow page.</p>
+    {% endif %}
   {% else %}
     {% if undo %}<p>Undo applies the snapshot that was current immediately before the restore.</p>{% endif %}
     <p>Current revision at confirmation {{ confirmed_revision }}{% if current %} ({{ current.block_count }} blocks, {{ current.image_count }} images){% endif %}.
@@ -28,18 +35,18 @@
     {% endif %}
     {% include "admin/home/workflowblock/capacity.html" with capacity_open=True %}
   {% endif %}
-  {% if form.errors %}
+  {% if form.errors and not stale_confirmation %}
     <p><a href="{{ reload_url }}" target="_blank" rel="noopener">Open the latest version in a new tab</a> before confirming again.</p>
   {% endif %}
   <form method="post">
     {% csrf_token %}
     {{ form.expected_revision }}
     {{ form.expected_revision.errors }}
-    {{ form.non_field_errors }}
+    {% if not stale_confirmation %}{{ form.non_field_errors }}{% endif %}
     <div class="submit-row">
       {% if deleting %}
         <input type="submit" class="default" value="Confirm deletion">
-      {% elif can_confirm %}
+      {% elif not stale_confirmation %}
         <input type="submit" class="default" value="{% if undo %}Confirm undo{% else %}Confirm restore{% endif %}">
       {% endif %}
       <a href="{{ cancel_url }}" class="closelink">Cancel</a>

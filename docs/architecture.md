@@ -211,11 +211,20 @@ The service counts hidden blocks, paired-image companion Markdown and all
 retained media keys. The ceilings are 100 blocks, 20 images, 100 KiB per
 Markdown value, 256 KiB Markdown across the page, 200 retained revisions
 including revision 0, 100 distinct retained image keys and 100 checkpoint
-names of up to 100 characters. Write results report usage at 80% of these
-content, history and checkpoint counts or sizes. An explicit owner restore
-can append a revision beyond the revision ceiling. Ordinary content changes
-that would append a revision remain blocked at that ceiling. The service
-does not prune history or reclaim historical media.
+names of up to 100 characters. Restricted editors share ceilings of 160
+retained revisions including revision 0 and 80 distinct retained image keys
+across live and historical content. At the editor revision ceiling or above,
+no-op edits can still succeed. At the editor image key ceiling or above,
+edits that keep the retained key count steady can still succeed within the
+other limits. The service uses fresh actor authority and checks both
+reservations before staging an upload and again under the mutation lock.
+
+The owner can use the remaining capacity up to 200 revisions and 100 image
+keys. This reserve is finite. Write results report usage at 80% of the
+applicable limits. An explicit owner restore can append a revision beyond
+the owner's revision ceiling. Ordinary content changes that would append a
+revision remain blocked at that ceiling. The service retains history and
+historical media.
 
 `restore_revision` validates the target and checks each distinct referenced
 object with a lightweight probe before opening the transaction. The sequential

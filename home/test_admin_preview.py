@@ -1,7 +1,7 @@
 """Tests for Django admin Markdown preview parity, permissions, CSRF, and size bounds."""
 
-from datetime import date
 import json
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -274,6 +274,33 @@ def test_admin_preview_bounds_request_body_before_parsing_and_unicode_markdown_l
     )
     assert (
         admin_client.post(url, data=b"plain", content_type="text/plain").status_code == 400
+    )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("model", ["profile", "project", "workflowblock"])
+def test_excessively_nested_preview_json_returns_controlled_error(admin_client, model):
+    preview_url = reverse(f"admin:home_{model}_markdown_preview")
+    if model == "workflowblock":
+        preview_url += "?mode=markdown"
+    depth = 100_000
+    body = (
+        '{"markdown":"Private draft","nested":' + "[" * depth + "0" + "]" * depth + "}"
+    )
+    assert len(body) < MAX_PREVIEW_REQUEST_BYTES
+    response = admin_client.post(
+        preview_url, data=body, content_type="application/json"
+    )
+    assert response.status_code == 400
+    assert response.json() == {"error": "Preview JSON is nested too deeply."}
+
+    normal = admin_client.post(
+        preview_url,
+        data={"markdown": "#### Normal preview"},
+        content_type="application/json",
+    )
+    assert (
+        normal.status_code == 200 and "<h4>Normal preview</h4>" in normal.json()["html"]
     )
 
 

@@ -49,6 +49,8 @@ def _extract_markdown_payload(request, raw_body: bytes) -> str:
     if content_type == "application/json":
         try:
             payload = json.loads(raw_body.decode("utf-8"))
+        except RecursionError as error:
+            raise ValueError("Preview JSON is nested too deeply.") from error
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise ValueError("Preview payload must be valid UTF-8 JSON.") from error
         if not isinstance(payload, dict) or not isinstance(

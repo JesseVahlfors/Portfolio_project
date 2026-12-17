@@ -50,6 +50,8 @@ from .workflow_snapshots import (
 )
 
 LOCK_TIMEOUT_MS = 3000
+RESTRICTED_MAX_REVISIONS = 160
+RESTRICTED_MAX_RETAINED_IMAGES = 80
 Action = WorkflowPageRevision.Action
 EDITOR_PERMISSIONS = {
     Action.ADD: ("add",),
@@ -266,26 +268,47 @@ def _actor_fields(actor):
 
 
 def _limit_values(
-    blocks, images, largest_value, markdown_bytes,
-    revision_count, retained_count, checkpoint_count,
+    blocks,
+    images,
+    largest_value,
+    markdown_bytes,
+    revision_count,
+    retained_count,
+    checkpoint_count,
+    *,
+    restricted=False,
 ):
     return (
         ("blocks", blocks, MAX_BLOCKS),
         ("images", images, MAX_IMAGES),
         ("Markdown value bytes", largest_value, MAX_MARKDOWN_BYTES),
         ("page Markdown bytes", markdown_bytes, MAX_PAGE_MARKDOWN_BYTES),
-        ("retained revisions", revision_count, MAX_REVISIONS),
-        ("retained image keys", retained_count, MAX_RETAINED_IMAGES),
+        (
+            "retained revisions",
+            revision_count,
+            RESTRICTED_MAX_REVISIONS if restricted else MAX_REVISIONS,
+        ),
+        (
+            "retained image keys",
+            retained_count,
+            RESTRICTED_MAX_RETAINED_IMAGES if restricted else MAX_RETAINED_IMAGES,
+        ),
         ("named checkpoints", checkpoint_count, MAX_CHECKPOINTS),
     )
 
 
-def _warnings(page, revision_count, retained_count, checkpoint_count):
+def _warnings(page, revision_count, retained_count, checkpoint_count, *, actor):
     return tuple(
         f"{label}: {count}/{limit}"
         for label, count, limit in _limit_values(
-            page.block_count, page.image_count, page.largest_value, page.markdown_bytes,
-            revision_count, retained_count, checkpoint_count,
+            page.block_count,
+            page.image_count,
+            page.largest_value,
+            page.markdown_bytes,
+            revision_count,
+            retained_count,
+            checkpoint_count,
+            restricted=not actor.is_superuser,
         )
         if count * 5 >= limit * 4
     )
@@ -307,10 +330,26 @@ def _check_content_limits(before, after, *, restoring=False):
             raise ValidationError(f"Workflow {label} exceeds the limit of {limit}.")
 
 
-def _check_history_limits(revision_count, retained_keys, after, *, restoring=False):
+def _check_history_limits(
+    revision_count, retained_keys, after, *, actor, restoring=False
+):
+    retained_count = len(retained_keys | after.image_keys)
+    if not actor.is_superuser:
+        if revision_count >= RESTRICTED_MAX_REVISIONS:
+            raise ValidationError(
+                f"Restricted editors share a limit of {RESTRICTED_MAX_REVISIONS} retained "
+                "Workflow revisions. Ask the owner to make the change if capacity remains.",
+                code="workflow_editor_revision_limit",
+            )
+        if retained_count > max(RESTRICTED_MAX_RETAINED_IMAGES, len(retained_keys)):
+            raise ValidationError(
+                f"Restricted editors share a limit of {RESTRICTED_MAX_RETAINED_IMAGES} "
+                "retained Workflow image keys. Save without a new upload or ask the owner "
+                "to upload the image if capacity remains.",
+                code="workflow_editor_image_limit",
+            )
     if revision_count >= MAX_REVISIONS and not restoring:
         raise ValidationError("The Workflow revision history limit has been reached.")
-    retained_count = len(retained_keys | after.image_keys)
     if retained_count > MAX_RETAINED_IMAGES and (
         restoring or retained_count > len(retained_keys)
     ):
@@ -352,13 +391,15 @@ def _append(page, proposed, action, summary, using, *, block_id=None):
                 page.revision_count,
                 len(page.retained_keys),
                 page.checkpoint_count,
+                actor=page.actor,
             ),
             block_id=block_id,
         )
     restoring = action == Action.RESTORE
     _check_content_limits(page.snapshot, after, restoring=restoring)
     retained_count = _check_history_limits(
-        page.revision_count, page.retained_keys, after, restoring=restoring
+        page.revision_count, page.retained_keys, after,
+        actor=page.actor, restoring=restoring,
     )
     _apply_page(page.blocks, proposed, using)
     revision = WorkflowPageRevision.objects.using(using).create(
@@ -377,7 +418,8 @@ def _append(page, proposed, action, summary, using, *, block_id=None):
         revision.number,
         True,
         _warnings(
-            after, page.revision_count + 1, retained_count, page.checkpoint_count
+            after, page.revision_count + 1, retained_count, page.checkpoint_count,
+            actor=page.actor,
         ),
         block_id=block_id,
     )
@@ -424,8 +466,8 @@ def _edit(
         placeholder = f"{WORKFLOW_IMAGE_PREFIX}{uuid4().hex}.png"
         predicted = snapshot(propose(live, placeholder).values())
         _check_content_limits(snapshot(live.values()), predicted)
-        _check_history_limits(max(count, 1), retained_keys, predicted)
-        _current_actor(actor, using, permissions)
+        current_actor = _current_actor(actor, using, permissions)
+        _check_history_limits(max(count, 1), retained_keys, predicted, actor=current_actor)
         staged = stage_workflow_image(upload, using=using, storage=storage)
 
     committing = False
@@ -635,6 +677,7 @@ def create_checkpoint(actor, *, expected_revision, name, using=DEFAULT_DB_ALIAS)
                 page.revision_count,
                 len(page.retained_keys),
                 page.checkpoint_count + 1,
+                actor=page.actor,
             ),
             checkpoint_id=checkpoint.pk,
         )
@@ -752,13 +795,18 @@ def workflow_history_usage(actor, history_page):
             flat=True,
         )
         largest_value = max(lengths, default=0)
+    retained_count = len(list(keys))
     limits = _limit_values(
         latest.block_count if latest else 0,
         latest.image_count if latest else 0,
         largest_value,
         latest.markdown_bytes if latest else 0,
         history_page.paginator.count,
-        len(list(keys)),
+        retained_count,
         checkpoint_count,
     )
-    return latest, totals, limits
+    reservations = (
+        ("retained revisions", history_page.paginator.count, RESTRICTED_MAX_REVISIONS),
+        ("retained image keys", retained_count, RESTRICTED_MAX_RETAINED_IMAGES),
+    )
+    return latest, totals, limits, reservations

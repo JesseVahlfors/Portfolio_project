@@ -7,7 +7,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.utils import unquote
 from django.contrib.admin.widgets import AdminTextareaWidget
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, PermissionDenied, ValidationError
 from django.db import DatabaseError, transaction
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect
@@ -162,8 +162,11 @@ def _run_mutation(form, mutate):
     except mutations.WorkflowConflict:
         form.add_error(
             None,
-            "The Workflow page changed after you opened this form. Open the latest "
-            "version, review the saved changes and reapply your edits there.",
+            ValidationError(
+                "The Workflow page changed after you opened this form. Open the latest "
+                "version, review the saved changes and reapply your edits there.",
+                code="stale_revision",
+            ),
         )
         return None, 409
     except WorkflowImageMissing:
@@ -589,7 +592,9 @@ class WorkflowBlockAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
         history = mutations.workflow_history(
             request.user, page_number=request.GET.get("page")
         )
-        latest, totals, limits = mutations.workflow_history_usage(request.user, history)
+        latest, totals, limits, reservations = mutations.workflow_history_usage(
+            request.user, history
+        )
         expected = latest.number if latest else 0
         if checkpoint_form is None:
             checkpoint_form = CheckpointForm(initial={"expected_revision": expected})
@@ -602,6 +607,7 @@ class WorkflowBlockAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
             latest=latest,
             totals=totals,
             limits=_capacity(limits),
+            reservations=_capacity(reservations),
             checkpoint_form=checkpoint_form,
             checkpoint_url=self._url("checkpoint"),
             undo_url=(
@@ -677,49 +683,64 @@ class WorkflowBlockAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
 
     def _confirm_restore(self, request, target_number, *, undo_of=None):
         observed = mutations.current_workflow_revision(request.user)
-        initial = observed if undo_of is None else undo_of
+        undo = undo_of is not None
+        initial = undo_of if undo else observed
+        title = "Undo Workflow restore" if undo else "Restore Workflow revision"
+        history_url = self._url("page_history")
+        reload_url = history_url if undo else request.path
         writing = request.method == "POST"
         form = RevisionForm(
             request.POST if writing else None, initial={"expected_revision": initial}
         )
-        target = get_object_or_404(WorkflowPageRevision, pk=target_number)
-        status = 200
-        expected = initial
-        if writing:
-            status = 400
-            if form.is_valid():
-                expected = form.cleaned_data["expected_revision"]
-                if undo_of is not None and expected != undo_of:
-                    form.add_error(
-                        None,
-                        "Open Workflow history and choose Undo for the current restore.",
-                    )
-                else:
-                    result, status = _run_mutation(
-                        form,
-                        lambda: mutations.restore_revision(
-                            request.user,
-                            expected_revision=expected,
-                            target_revision=target_number,
-                        ),
-                    )
-                    if result is not None:
-                        self._notify(
-                            request,
-                            result,
-                            f"Workflow restored to revision {target_number}."
-                            if result.changed
-                            else "This revision already matches the Workflow page.",
-                        )
-                        return redirect(self._url("page_history"))
-        if undo_of is not None and undo_of != observed and not writing:
-            form.add_error(
-                None,
-                "A later revision exists. Open history to choose a revision to restore.",
+        valid = writing and form.is_valid()
+        expected = form.cleaned_data["expected_revision"] if valid else initial
+
+        def stale_confirmation():
+            return self._render(
+                request,
+                "confirm",
+                title,
+                status=409,
+                form=form,
+                undo=undo,
+                stale_confirmation=True,
+                reload_url=reload_url,
+                cancel_url=history_url,
             )
-            status = 409
+
+        if expected != observed or (undo and undo_of != observed):
+            return stale_confirmation()
+
+        target = get_object_or_404(WorkflowPageRevision, pk=target_number)
+        status = 400 if writing else 200
+        if valid:
+            result, status = _run_mutation(
+                form,
+                lambda: mutations.restore_revision(
+                    request.user,
+                    expected_revision=expected,
+                    target_revision=target_number,
+                ),
+            )
+            if result is not None:
+                self._notify(
+                    request,
+                    result,
+                    f"Workflow restored to revision {target_number}."
+                    if result.changed
+                    else "This revision already matches the Workflow page.",
+                )
+                return redirect(history_url)
+            if (
+                form.has_error(NON_FIELD_ERRORS, "stale_revision")
+                or mutations.current_workflow_revision(request.user) != expected
+            ):
+                return stale_confirmation()
+
         history = mutations.workflow_history(request.user)
-        _, _, limits = mutations.workflow_history_usage(request.user, history)
+        _, _, limits, reservations = mutations.workflow_history_usage(
+            request.user, history
+        )
         current = WorkflowPageRevision.objects.filter(pk=expected).first()
         try:
             target_page, _ = decode_revision(target)
@@ -729,20 +750,16 @@ class WorkflowBlockAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
         return self._render(
             request,
             "confirm",
-            "Undo Workflow restore"
-            if undo_of is not None
-            else "Restore Workflow revision",
+            title,
             status=status,
             form=form,
-            undo=undo_of is not None,
+            undo=undo,
             current=current,
             confirmed_revision=expected,
             target=target,
             changes=_compare(current_page, target_page),
             limits=_capacity(limits),
-            reload_url=self._url("page_history")
-            if undo_of is not None
-            else request.path,
-            cancel_url=self._url("page_history"),
-            can_confirm=undo_of is None or undo_of == observed,
+            reservations=_capacity(reservations),
+            reload_url=reload_url,
+            cancel_url=history_url,
         )

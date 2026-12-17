@@ -578,6 +578,9 @@ def test_history_capacity_warning_and_aggregate_rejection_are_visible(
     history = owner_client.get(url("page_history"))
     assert b"At least 80% used" in history.content
     assert b"Page Markdown bytes 8 of 10" in history.content
+    assert b"Shared restricted-editor ceilings" in history.content
+    assert b"Retained revisions 2 of 160" in history.content
+    assert b"Retained image keys 0 of 80" in history.content
     assert (
         client.post(path, {"expected_revision": 1, "body_markdown": "ok"}).status_code
         == 302
@@ -592,6 +595,93 @@ def test_history_capacity_warning_and_aggregate_rejection_are_visible(
         == 302
     )
     assert WorkflowPageState.objects.get().current_revision_id == 3
+
+
+def assert_stale_confirmation(response, revision):
+    assert response.status_code == 409
+    assert str(response.context["form"]["expected_revision"].value()) == str(revision)
+    for text in (
+        b"Current revision at confirmation",
+        b"The selected snapshot matches",
+        b"Changes to the Workflow page",
+        b"Confirm restore",
+        b"Confirm undo",
+    ):
+        assert text not in response.content
+
+
+def test_stale_undo_and_restore_require_fresh_confirmation(actors, monkeypatch):
+    owner, _ = actors
+    client = sign_in(owner)
+    add_heading(owner)
+    assert (
+        workflow.restore_revision(
+            owner, expected_revision=1, target_revision=0
+        ).revision
+        == 2
+    )
+    undo_url = url("undo", 2)
+    restore_url = url("restore", 1)
+    for path in (undo_url, restore_url):
+        assert client.get(path).context["form"]["expected_revision"].value() == 2
+    add_heading(owner, 2, heading_text="Intervening edit")
+    before = database_state()
+
+    def unexpected_decode(*args, **kwargs):
+        pytest.fail("A stale confirmation must not decode snapshot comparisons.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("home.workflow_admin.decode_revision", unexpected_decode)
+        stale_undo = client.get(undo_url)
+        assert_stale_confirmation(stale_undo, 2)
+        assert b"Open Workflow history" in stale_undo.content
+        assert_stale_confirmation(client.post(undo_url, {"expected_revision": 2}), 2)
+        assert_stale_confirmation(client.post(undo_url, {"expected_revision": 3}), 3)
+        stale_restore = client.post(restore_url, {"expected_revision": 2})
+        assert_stale_confirmation(stale_restore, 2)
+        assert b"Review a fresh restore confirmation" in stale_restore.content
+    assert database_state() == before
+
+    fresh = client.get(restore_url)
+    assert (
+        fresh.status_code == 200
+        and b"Current revision at confirmation 3" in fresh.content
+    )
+    assert b"Intervening edit" in fresh.content and b"Confirm restore" in fresh.content
+    assert fresh.context["form"]["expected_revision"].value() == 3
+    assert client.post(restore_url, {"expected_revision": 3}).status_code == 302
+    assert WorkflowBlock.objects.get().heading_text == "Methods"
+
+
+@pytest.mark.parametrize("undo", [False, True])
+def test_recovery_conflict_during_media_probe_hides_comparison(
+    actors, monkeypatch, undo
+):
+    owner, _ = actors
+    client = sign_in(owner)
+    heading = add_heading(owner)
+    if undo:
+        current = workflow.restore_revision(
+            owner, expected_revision=1, target_revision=0
+        ).revision
+        path = url("undo", current)
+    else:
+        current = 1
+        path = url("restore", 0)
+    assert client.get(path).context["form"]["expected_revision"].value() == current
+
+    def commit_another_edit(keys, *, storage):
+        add_heading(owner, current, heading_text="During media preflight")
+
+    monkeypatch.setattr(workflow, "verify_workflow_images", commit_another_edit)
+    response = client.post(path, {"expected_revision": current})
+    assert_stale_confirmation(response, current)
+    assert WorkflowPageState.objects.get().current_revision_id == current + 1
+    assert WorkflowPageRevision.objects.get(number=current + 1).action == "add"
+    assert set(WorkflowBlock.objects.values_list("heading_text", flat=True)) == (
+        {"During media preflight"} if undo else {"Methods", "During media preflight"}
+    )
+    assert WorkflowBlock.objects.filter(pk=heading.block_id).exists() == (not undo)
 
 
 def test_owner_checkpoint_restore_and_undo_after_restoring_away_from_missing_image(
@@ -652,4 +742,6 @@ def test_owner_checkpoint_restore_and_undo_after_restoring_away_from_missing_ima
         blocked.status_code == 409
         and b"required by this revision is missing" in blocked.content
     )
+    assert b"Confirm undo" in blocked.content
+    assert blocked.context["form"]["expected_revision"].value() == "3"
     assert database_state() == before

@@ -6,7 +6,7 @@ from time import monotonic
 
 import pytest
 from django.contrib import admin
-from django.contrib.auth.models import Permission
+from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
@@ -870,6 +870,264 @@ def image_block(number, **fields):
         image_key=f"{WORKFLOW_IMAGE_PREFIX}test-{number}.png",
         **(IMAGE | fields),
     )
+
+
+@pytest.fixture
+def restricted_editors(django_user_model):
+    permissions = Permission.objects.filter(content_type__app_label="home")
+    adder = django_user_model.objects.create_user("synthetic-adder", is_staff=True)
+    adder.user_permissions.add(permissions.get(codename="add_workflowblock"))
+    changer = django_user_model.objects.create_user("synthetic-changer", is_staff=True)
+    group = Group.objects.create(name="Workflow editors")
+    group.permissions.add(permissions.get(codename="change_workflowblock"))
+    changer.groups.add(group)
+    return adder, changer
+
+
+def seed_editor_capacity(*, revisions, keys=0):
+    heading = WorkflowBlock(block_type="heading", position=100, **HEADING)
+    images = [image_block(index) for index in range(keys)]
+    history = [
+        snapshot(images[start : start + 20]) for start in range(0, len(images), 20)
+    ]
+    for index in range(len(history), revisions - 2):
+        earlier = deepcopy(heading)
+        earlier.heading_text = f"Earlier heading {index}"
+        history.append(snapshot([earlier]))
+    current = seed_retained_page([heading, *images[:1]], history)
+    assert current + 1 == revisions
+    return current, heading
+
+
+def test_shared_revision_reservation_counts_baseline_and_preserves_noops(
+    owner,
+    restricted_editors,
+    storage,
+):
+    adder, changer = restricted_editors
+    current, heading = seed_editor_capacity(revisions=159)
+    with pytest.raises(PermissionDenied):
+        workflow.change_block(
+            adder, expected_revision=current, block_id=heading.pk, fields={}
+        )
+    with pytest.raises(PermissionDenied):
+        add_heading(changer, current)
+
+    last = workflow.change_block(
+        changer,
+        expected_revision=current,
+        block_id=heading.pk,
+        fields={"heading_text": "Last editor revision"},
+    )
+    assert last.revision == 159
+    assert "retained revisions: 160/160" in last.warnings
+    assert WorkflowPageRevision.objects.get(number=159).actor == changer
+
+    for revision in (159, 160):
+        before = database_state()
+        assert not workflow.reorder_blocks(
+            changer,
+            expected_revision=revision,
+            positions={heading.pk: heading.position},
+        ).changed
+        for edit in (
+            lambda: add_heading(adder, revision),
+            lambda: add_image(adder, storage, revision),
+            lambda: workflow.reorder_blocks(
+                changer, expected_revision=revision, positions={heading.pk: 50}
+            ),
+        ):
+            with pytest.raises(
+                ValidationError, match="160 retained Workflow revisions"
+            ):
+                edit()
+        assert database_state() == before
+        assert storage.objects == {}
+        if revision == 159:
+            assert add_heading(owner, revision).revision == 160
+    assert WorkflowPageRevision.objects.count() == 161
+
+
+def test_shared_image_reservation_preserves_non_increasing_edits_and_owner_headroom(
+    owner,
+    restricted_editors,
+    storage,
+):
+    adder, changer = restricted_editors
+    current, _ = seed_editor_capacity(revisions=10, keys=79)
+    last = add_image(adder, storage, current)
+    assert "retained image keys: 80/80" in last.warnings
+    image = WorkflowBlock.objects.get(pk=last.block_id)
+    original_objects = storage.objects.copy()
+
+    def replace(actor, revision):
+        return workflow.change_block(
+            actor,
+            expected_revision=revision,
+            block_id=image.pk,
+            fields={},
+            upload=upload(),
+            storage=storage,
+        )
+
+    for at_cap in (True, False):
+        current = WorkflowPageState.objects.get().current_revision_id
+        before = database_state()
+        before_objects = storage.objects.copy()
+        for edit in (
+            lambda: replace(changer, current),
+            lambda: add_image(adder, storage, current),
+        ):
+            with pytest.raises(
+                ValidationError, match="80 retained Workflow image keys"
+            ):
+                edit()
+        assert database_state() == before
+        assert storage.objects == before_objects
+        copy_edit = workflow.change_block(
+            changer,
+            expected_revision=current,
+            block_id=image.pk,
+            fields={"image_caption": f"Copy edit at {current}"},
+        )
+        assert copy_edit.changed
+        if at_cap:
+            assert replace(owner, copy_edit.revision).changed
+
+    assert len(storage.objects) == 2 and storage.deleted == []
+    assert all(storage.objects[key] == data for key, data in original_objects.items())
+    assert len(workflow.retained_history("default")[1]) == 81
+
+
+@pytest.mark.parametrize(
+    ("revisions", "keys", "error"),
+    [
+        (160, 0, "workflow_editor_revision_limit"),
+        (10, 80, "workflow_editor_image_limit"),
+    ],
+)
+@pytest.mark.parametrize("when", ["before_preflight", "after_staging"])
+def test_upload_capacity_uses_fresh_role_before_staging_and_under_lock(
+    owner,
+    storage,
+    monkeypatch,
+    revisions,
+    keys,
+    error,
+    when,
+):
+    current, _ = seed_editor_capacity(revisions=revisions, keys=keys)
+    owner.is_staff = True
+    owner.save(update_fields=["is_staff"])
+    owner.user_permissions.add(
+        Permission.objects.get(
+            content_type__app_label="home", codename="add_workflowblock"
+        )
+    )
+    before = database_state()
+    writes = []
+    save = storage.save
+
+    def demote():
+        type(owner).objects.filter(pk=owner.pk).update(is_superuser=False)
+
+    def record_save(key, content, *, max_length):
+        staged = save(key, content, max_length=max_length)
+        writes.append(staged)
+        demote()
+        return staged
+
+    monkeypatch.setattr(storage, "save", record_save)
+    if when == "before_preflight":
+        demote()
+    with pytest.raises(ValidationError) as failure:
+        add_image(owner, storage, current)
+    assert failure.value.code == error
+    assert len(writes) == (1 if when == "after_staging" else 0)
+    assert storage.deleted == writes and storage.objects == {}
+    assert database_state() == before
+
+
+@pytest.mark.parametrize(
+    ("revisions", "keys", "message"),
+    [
+        (159, 1, "160 retained Workflow revisions"),
+        (10, 79, "80 retained Workflow image keys"),
+    ],
+)
+def test_concurrent_uploads_share_last_editor_slot_and_only_loser_is_compensated(
+    restricted_editors,
+    storage,
+    monkeypatch,
+    revisions,
+    keys,
+    message,
+):
+    adder, changer = restricted_editors
+    current, _ = seed_editor_capacity(revisions=revisions, keys=keys)
+    live = WorkflowBlock.objects.get(block_type="image")
+    storage.objects[live.image_key] = b"previous image bytes"
+    historical = storage.objects.copy()
+    barrier = Barrier(2, timeout=10)
+    save = storage.save
+
+    def pause_after_stage(key, content, *, max_length):
+        staged = save(key, content, max_length=max_length)
+        barrier.wait()
+        return staged
+
+    def replace():
+        return workflow.change_block(
+            changer,
+            expected_revision=current,
+            block_id=live.pk,
+            fields={},
+            upload=upload(),
+            storage=storage,
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage, "save", pause_after_stage)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            calls = [
+                pool.submit(
+                    on_separate_connection, lambda: add_image(adder, storage, current)
+                ),
+                pool.submit(on_separate_connection, replace),
+            ]
+            (first_pid, first), (second_pid, second) = [
+                call.result(timeout=20) for call in calls
+            ]
+    assert first_pid != second_pid
+    (winner,) = [
+        result
+        for result in (first, second)
+        if isinstance(result, workflow.MutationResult)
+    ]
+    (loser,) = [
+        result
+        for result in (first, second)
+        if isinstance(result, workflow.WorkflowConflict)
+    ]
+    assert str(winner.revision) in str(loser)
+    assert WorkflowPageRevision.objects.count() == revisions + 1
+    assert winner.revision == current + 1
+    assert WorkflowPageRevision.objects.get(number=winner.revision).actor in (
+        adder,
+        changer,
+    )
+    committed = WorkflowBlock.objects.get(pk=winner.block_id)
+    assert (storage.objects.keys() - historical.keys()) == {committed.image_key}
+    assert all(storage.objects[key] == value for key, value in historical.items())
+    (deleted,) = storage.deleted
+    assert deleted not in workflow.retained_history("default")[1]
+
+    before = database_state()
+    with pytest.raises(ValidationError, match=message):
+        add_image(adder, storage, winner.revision)
+    assert database_state() == before
+    assert storage.deleted == [deleted]
+    assert (storage.objects.keys() - historical.keys()) == {committed.image_key}
 
 
 def test_hidden_blocks_and_images_count_at_limits_and_copy_edits_still_work(
