@@ -28,7 +28,7 @@ ENCODING_OPTIONS = {
 
 
 class WorkflowImageStorageError(RuntimeError):
-    """Storage failed to confirm a safe new Workflow image key."""
+    """Storage could not confirm a Workflow image write or availability."""
 
 
 class _BoundedImageBuffer(BytesIO):
@@ -103,6 +103,12 @@ def _encode_upload(upload, output) -> str:
     return IMAGE_EXTENSIONS[image_format]
 
 
+def workflow_image_storage():
+    if "workflow_images" in settings.STORAGES:
+        return storages["workflow_images"]
+    return default_storage
+
+
 def stage_workflow_image(
     upload: UploadedFile, *, using=None, storage: Storage | None = None
 ) -> _StagedWorkflowImage:
@@ -128,11 +134,7 @@ def stage_workflow_image(
         output.seek(0)
         try:
             if storage is None:
-                storage = (
-                    storages["workflow_images"]
-                    if "workflow_images" in settings.STORAGES
-                    else default_storage
-                )
+                storage = workflow_image_storage()
             key = storage.save(
                 requested_key, File(output), max_length=image_field.max_length
             )

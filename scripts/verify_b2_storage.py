@@ -20,6 +20,7 @@ from uuid import uuid4
 
 import boto3
 from b2sdk.v2 import B2Api, InMemoryAccountInfo
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image
 
@@ -285,8 +286,69 @@ def _object_exists_in_b2(s3_client, bucket_name: str, full_key: str) -> bool:
         raise
 
 
+def _expect_workflow_image_missing(key, storage):
+    from home.workflow_restore_media import WorkflowImageMissing, verify_workflow_images
+
+    try:
+        verify_workflow_images([key], storage=storage)
+    except WorkflowImageMissing:
+        return
+    raise B2VerificationError(f"Workflow probe found an object expected to be absent: {key}")
+
+
+def _verify_workflow_storage(storage, created_keys):
+    from django.contrib.auth import get_user_model
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from home.models import WORKFLOW_IMAGE_PREFIX, WorkflowBlock
+    from home.workflow_mutations import add_block, change_block, restore_revision
+
+    owner = get_user_model().objects.create_superuser(
+        username=f"b2-workflow-{uuid4().hex}", email="b2-verify@example.invalid"
+    )
+    _expect_workflow_image_missing(f"{WORKFLOW_IMAGE_PREFIX}{uuid4().hex}.png", storage)
+
+    def upload(color):
+        return SimpleUploadedFile("verify.png", _make_png_bytes(color), "image/png")
+
+    def checked_key(block_id, color):
+        key = WorkflowBlock.objects.get(pk=block_id).image_key
+        if not key.startswith(WORKFLOW_IMAGE_PREFIX):
+            raise B2VerificationError("Workflow upload escaped the managed prefix.")
+        created_keys.append(key)
+        with storage.open(key, "rb") as file, Image.open(file) as image:
+            if image.size != (600, 300) or image.format != "PNG" or image.getpixel((0, 0)) != color:
+                raise B2VerificationError("Workflow image readback did not preserve the full-resolution image.")
+        return key
+
+    first = add_block(
+        owner, expected_revision=0, block_type="image", storage=storage,
+        fields={"image_layout": "standard", "image_alt": "Isolated diagram"},
+        upload=upload("blue"),
+    )
+    original = checked_key(first.block_id, (0, 0, 255))
+    second = change_block(
+        owner, expected_revision=first.revision, block_id=first.block_id,
+        fields={"image_alt": "Replacement diagram"}, upload=upload("green"), storage=storage,
+    )
+    replacement = checked_key(first.block_id, (0, 128, 0))
+    if original == replacement:
+        raise B2VerificationError("Workflow replacement did not create an immutable new key.")
+
+    restored = restore_revision(
+        owner, expected_revision=second.revision, target_revision=first.revision, storage=storage
+    )
+    if WorkflowBlock.objects.get(pk=first.block_id).image_key != original:
+        raise B2VerificationError("Workflow restore did not recover the retained original key.")
+    restore_revision(
+        owner, expected_revision=restored.revision, target_revision=second.revision, storage=storage
+    )
+    if WorkflowBlock.objects.get(pk=first.block_id).image_key != replacement:
+        raise B2VerificationError("Workflow restore undo did not recover the replacement key.")
+
+
 def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, object]:
-    """Run real Profile upload, copy-only edit, replacement, readback, and cleanup."""
+    """Run isolated Profile and Workflow upload, readback, retention and recovery."""
     repo_root = str(Path(__file__).resolve().parents[1])
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
@@ -296,6 +358,7 @@ def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, objec
     os.environ.setdefault("AWS_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED")
 
     import django
+    from django.core.files.storage import storages
     from django.core.files.uploadedfile import SimpleUploadedFile
     from django.test import override_settings
     from django.test.utils import setup_databases, teardown_databases
@@ -331,9 +394,25 @@ def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, objec
             "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
         },
     }
+    storages_override["workflow_images"] = {
+        "BACKEND": storages_override["default"]["BACKEND"],
+        "OPTIONS": {
+            **storages_override["default"]["OPTIONS"],
+            "file_overwrite": False,
+            "client_config": Config(
+                connect_timeout=3,
+                read_timeout=10,
+                retries={"mode": "standard", "total_max_attempts": 1},
+                s3={"addressing_style": "virtual"},
+                request_checksum_calculation="WHEN_REQUIRED",
+                response_checksum_validation="WHEN_REQUIRED",
+            ),
+        },
+    }
 
     old_config = setup_databases(verbosity=0, interactive=False)
     created_keys: list[str] = []
+    workflow_keys: list[str] = []
     profile = None
     try:
         with override_settings(STORAGES=storages_override):
@@ -402,24 +481,47 @@ def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, objec
                     f"Cleared key was not deleted after commit: {full_key2}"
                 )
 
+            try:
+                _verify_workflow_storage(storages["workflow_images"], workflow_keys)
+            except B2VerificationError:
+                raise
+            except Exception as error:
+                raise B2VerificationError(
+                    f"Workflow lifecycle under '{run_prefix}' failed ({type(error).__name__})."
+                ) from None
             return {
                 "run_prefix": run_prefix,
                 "initial_full_key": full_key1,
                 "replacement_full_key": full_key2,
                 "cleaned_keys": [full_key1, full_key2],
+                "workflow_keys": [f"{run_prefix}{key}" for key in workflow_keys],
             }
     finally:
-        with override_settings(STORAGES=storages_override):
-            storage = Profile._meta.get_field("profile_image").storage
-            for key in created_keys:
-                if key:
+        try:
+            with override_settings(STORAGES=storages_override):
+                storage = Profile._meta.get_field("profile_image").storage
+                for key in created_keys:
+                    if key:
+                        try:
+                            storage.delete(key)
+                        except Exception:
+                            pass
+                workflow_storage = storages["workflow_images"]
+                failed_cleanup = []
+                for key in set(workflow_keys):
                     try:
-                        storage.delete(key)
+                        workflow_storage.delete(key)
+                        _expect_workflow_image_missing(key, workflow_storage)
                     except Exception:
-                        pass
-            if profile is not None and profile.pk is not None:
-                profile.delete()
-        teardown_databases(old_config, verbosity=0)
+                        failed_cleanup.append(f"{run_prefix}{key}")
+                if failed_cleanup:
+                    raise B2VerificationError(
+                        f"Workflow test cleanup could not be verified for {sorted(failed_cleanup)}."
+                    )
+                if profile is not None and profile.pk is not None:
+                    profile.delete()
+        finally:
+            teardown_databases(old_config, verbosity=0)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -464,6 +566,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(f"Initial key (deleted on replace): {lifecycle['initial_full_key']}")
     print(f"Replacement key (deleted on clear): {lifecycle['replacement_full_key']}")
+    print("Verified Workflow upload, full-resolution readback, retention, restore, undo and cleanup.")
     return 0
 
 

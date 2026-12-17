@@ -2,6 +2,7 @@ import logging
 from functools import partial
 from uuid import UUID, uuid4
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import (
     MaxValueValidator,
@@ -841,10 +842,10 @@ class WorkflowBlock(models.Model):
         if errors:
             raise ValidationError(errors)
 
-    def clean(self, *, using=None):
+    def clean(self, *, using=None, check_persisted_type=True):
         errors = {}
         using = using or router.db_for_write(type(self), instance=self)
-        if isinstance(self.pk, UUID):
+        if check_persisted_type and isinstance(self.pk, UUID):
             persisted_type = (
                 type(self)
                 ._base_manager.using(using)
@@ -928,3 +929,79 @@ class WorkflowBlock(models.Model):
             using=using,
             update_fields=update_fields,
         )
+
+
+class WorkflowPageRevision(models.Model):
+    class Action(models.TextChoices):
+        BASELINE = "baseline", "Baseline"
+        ADD = "add", "Add block"
+        CHANGE = "change", "Change block"
+        REORDER = "reorder", "Reorder blocks"
+        DELETE = "delete", "Delete block"
+        RESTORE = "restore", "Restore revision"
+
+    number = models.PositiveBigIntegerField(primary_key=True, editable=False)
+    payload = models.JSONField(editable=False)
+    digest = models.CharField(max_length=64, editable=False)
+    payload_bytes = models.PositiveIntegerField(editable=False)
+    markdown_bytes = models.PositiveIntegerField(editable=False)
+    block_count = models.PositiveIntegerField(editable=False)
+    image_count = models.PositiveIntegerField(editable=False)
+    action = models.CharField(max_length=8, choices=Action.choices, editable=False)
+    summary = models.CharField(max_length=200, editable=False)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, editable=False
+    )
+    actor_username = models.CharField(max_length=150, blank=True, editable=False)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        ordering = ("-number",)
+        default_permissions = ()
+
+    def save(self, *args, **kwargs):
+        if args or not self._state.adding or kwargs.get("force_update") or kwargs.get("update_fields"):
+            raise ValidationError("Workflow revisions are append-only.")
+        kwargs["force_insert"] = True
+        super().save(**kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Workflow revisions are retained.")
+
+
+class WorkflowPageState(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    current_revision = models.OneToOneField(
+        WorkflowPageRevision, on_delete=models.PROTECT, editable=False
+    )
+    content_updated_at = models.DateTimeField(null=True, editable=False)
+
+    class Meta:
+        default_permissions = ()
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(pk=1), name="home_workflowpagestate_singleton"
+            ),
+        ]
+
+
+WORKFLOW_CHECKPOINT_NAME_MAX = 100
+
+
+class WorkflowCheckpoint(models.Model):
+    name = models.CharField(
+        max_length=WORKFLOW_CHECKPOINT_NAME_MAX, unique=True, editable=False
+    )
+    revision = models.ForeignKey(
+        WorkflowPageRevision, on_delete=models.PROTECT, editable=False,
+        related_name="checkpoints",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, editable=False
+    )
+    actor_username = models.CharField(max_length=150, editable=False)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        default_permissions = ()

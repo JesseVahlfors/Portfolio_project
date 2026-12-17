@@ -95,17 +95,21 @@ to auto-deploy.
     snapshots that still reference the revoked key will break media reads,
     uploads, and deletes unless the new least-privilege production B2 key (or a
     newly provisioned replacement key) remains configured in Render.
-- **Workflow image storage release gate (M3-T02+):** Obtain separate owner
+- **Workflow image storage release gate (M3-T07):** Obtain separate owner
   authorization for live verification on disposable B2 resources, outside CI
-  and without production credentials or services. Prove the isolated key is
-  valid against the intended bucket, region and prefix. Confirm `HeadObject`
-  reports a known missing key as absent, an uploaded object as present, and
-  the object as absent again after test cleanup. Exercise Workflow staging
-  with the production-equivalent storage options pointed at the isolated
-  prefix. Verify full-resolution readback, the returned key, and cleanup of a
-  staged object that has no references.
+  and without production credentials or services. Provision disposable local
+  PostgreSQL using the test role in `docker/postgres/init-test.sql`. Set the
+  `B2_ISOLATED_TEST_*` variables for an active key restricted to the isolated
+  bucket and configured prefix under `media/`. Set `B2_FORBIDDEN_BUCKETS` to an
+  existing isolated control bucket in the same region. Review the target,
+  permissions and prefix, then invoke
+  `python -m scripts.verify_b2_storage --confirm-isolated-b2-test`.
   Both `HeadBucket` and `ListObjectsV2` must confirm authorization denial on
-  a separately established, existing same-region isolated control bucket.
+  that control bucket before the verifier stages any data. Each run uses a
+  fresh subprefix. Verify Workflow full-resolution readback, replacement with
+  retention of the old key, restore and undo through the service's bounded
+  `HeadObject` probes, absence for a known missing key, and absence after
+  cleanup of the run's tracked Workflow test objects.
   Missing buckets, malformed requests, region redirects or mismatches, and
   transient or unexpected errors leave the gate incomplete. A cross-region
   response requires a correctly configured same-region control and a rerun.
