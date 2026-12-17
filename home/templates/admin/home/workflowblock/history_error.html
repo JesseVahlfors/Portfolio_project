@@ -1,0 +1,6 @@
+{% extends "admin/home/workflowblock/base.html" %}
+
+{% block workflow_content %}
+  <p>Workflow history failed an integrity check. Ask the owner to investigate the database and retained media before retrying.</p>
+  <p><a href="{{ history_url }}">Workflow revision history</a></p>
+{% endblock %}

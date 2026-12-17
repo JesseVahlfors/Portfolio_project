@@ -166,15 +166,28 @@ its references against live blocks and retained history.
 ### Workflow page history and recovery
 
 `home.workflow_mutations` is the write boundary for the shared Workflow page.
-It accepts an active superuser and an expected revision number for every write.
-Call it in autocommit mode. A later admin integration also needs Django admin's
-staff check and must call the service outside any admin transaction. Use
-`add_block`, `change_block`, `reorder_blocks` and `delete_block` for live
-edits. Position assignments cover hidden blocks as well as visible blocks.
-`create_checkpoint` adds a trimmed, case-sensitive unique name to the current
-revision. `current_workflow_revision` and `workflow_history` are owner-only
-reads and the history listing uses 25 revisions per page. The recovery models
-have no default permissions and none of these models has a writable admin.
+Every write takes an expected revision number and runs in autocommit mode.
+Active staff need Workflow block add permission for `add_block` and change
+permission for `change_block` and `reorder_blocks`. Position assignments
+cover hidden as well as visible blocks. The service rechecks permissions
+before staging an upload and again under the mutation lock. Revision records
+identify the editor who performed the change. Authorized editors can read
+the current revision token without access to history.
+
+Django admin calls the service outside the default admin transaction. View
+permission lets staff inspect blocks. Delete, the history list and detail,
+checkpoints, restore, and undo require an active superuser with staff access.
+The history list shows 25 revisions per page and bounds its count and rows
+to the revision current when the request began. Only selected snapshots are
+decoded for display. Recovery models have no default permissions or editable
+admin registrations. `create_checkpoint` adds a trimmed, case-sensitive,
+unique UTF-8 name to the current revision.
+
+Admins use the numeric position to order blocks and the visibility checkbox
+to hide them. New blocks can append by leaving position blank. Saving applies
+the changes immediately. After a stale submission, open the latest form and
+reconcile the retained text with the saved values before submitting again.
+Browsers require the file to be selected again after a rejected upload.
 
 Migration 0023 requires an empty WorkflowBlock table, including hidden blocks.
 It holds a PostgreSQL table lock through commit while checking the precondition
@@ -213,7 +226,9 @@ starts no further probes after the deadline. The service rechecks the target
 and expected revision under the lock before applying the page. A restore
 recreates deleted blocks with their original anchors and creation timestamps,
 removes subsequent additions and appends a snapshot. To undo, restore the
-revision that was current immediately before the restore.
+revision that was current immediately before the restore. A restore can move
+away from a page with missing media. Undo in that case requires recovering
+the missing images first.
 
 Direct ORM, SQL or database-tool edits bypass the service. Canonical drift
 blocks ordinary mutations, checkpoints and restore while preserving the live

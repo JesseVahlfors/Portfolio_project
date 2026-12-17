@@ -1,0 +1,74 @@
+{% extends "admin/home/workflowblock/base.html" %}
+{% load static %}
+
+{% block extrahead %}
+  {{ block.super }}
+  {{ media }}
+  {% if block_type == "image" and writable %}
+    <script defer src="{% static 'home/js/workflow_image_preview.js' %}"></script>
+  {% endif %}
+{% endblock %}
+
+{% block workflow_content %}
+  {% if history_url and workflow_block %}
+    <ul class="object-tools"><li><a href="{{ history_url }}">Workflow revision history</a></li></ul>
+  {% endif %}
+  <h2>{{ block_label }}</h2>
+  {% if writable %}<p>Saving updates the Workflow page immediately.</p>{% endif %}
+  {% if workflow_block.anchor %}<p>Heading anchor <code>{{ workflow_block.anchor }}</code></p>{% endif %}
+  {% if workflow_block.image_key %}
+    <h3>Current image</h3>
+    {% if image_url %}
+      <img src="{{ image_url }}" alt="{{ workflow_block.image_alt }}" width="320" id="workflow-current-image">
+    {% else %}
+      <p>The existing image preview is unavailable. You can still update the block or replace the image.</p>
+    {% endif %}
+  {% endif %}
+  {% if reload_url %}
+    <p><a href="{{ reload_url }}" target="_blank" rel="noopener">Open the latest version in a new tab</a> to review what is saved. This form keeps your submitted text.</p>
+  {% endif %}
+  <form method="post" {% if form.is_multipart %}enctype="multipart/form-data"{% endif %} id="workflowblock_form">
+    {% if writable %}
+      {% csrf_token %}
+      {{ form.expected_revision }}
+      {{ form.expected_revision.errors }}
+      <input type="hidden" name="display_type" value="{{ block_type }}">
+    {% endif %}
+    {{ form.non_field_errors }}
+    <fieldset class="module aligned" aria-label="{{ block_label }} fields">
+      {% for field in form.visible_fields %}
+        <div class="form-row{% if field.errors %} errors{% endif %}">
+          {{ field.errors }}
+          <div class="flex-container{% if field.name == 'is_visible' %} checkbox-row{% endif %}">
+            {% if field.name == "is_visible" %}{{ field }}{{ field.label_tag }}{% else %}
+              {{ field.label_tag }}{{ field }}
+            {% endif %}
+          </div>
+          {% if field.help_text %}<div class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}
+          {% if field.name == "upload" %}
+            <div id="workflow-selected-image" hidden>
+              <p>Selected image preview</p>
+              <img alt="Selected image" width="320">
+            </div>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    {% if 'body_markdown' in form.fields %}
+      <div class="markdown-preview-panel markdown-content" data-markdown-preview-output="body_markdown" aria-label="Rendered Markdown preview">
+        {% if preview %}{{ preview }}
+        {% elif writable %}<p class="markdown-preview-empty">Use Preview Markdown to inspect your text before saving.</p>
+        {% endif %}
+      </div>
+    {% endif %}
+    <div class="submit-row">
+      {% if writable %}
+        <input type="submit" value="Save" class="default" name="_save">
+        {% if can_continue %}<input type="submit" value="Save and continue editing" name="_continue">{% endif %}
+        {% if delete_url %}<a href="{{ delete_url }}" class="deletelink">Delete</a>{% endif %}
+      {% else %}
+        <a href="{{ back_url }}" class="closelink">Close</a>
+      {% endif %}
+    </div>
+  </form>
+{% endblock %}

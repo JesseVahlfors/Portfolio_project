@@ -1,0 +1,655 @@
+import re
+from uuid import uuid4
+
+import pytest
+from django.contrib import admin
+from django.contrib.admin.models import LogEntry
+from django.contrib.auth.models import Group, Permission
+from django.core.exceptions import PermissionDenied
+from django.core.files.storage import FileSystemStorage
+from django.db import OperationalError, connection
+from django.test import Client
+from django.urls import reverse
+from PIL import Image
+
+from . import workflow_mutations as workflow
+from .models import (
+    WorkflowBlock,
+    WorkflowCheckpoint,
+    WorkflowPageRevision,
+    WorkflowPageState,
+)
+from .test_workflow_mutations import IMAGE, add_heading, database_state, upload
+from .workflow_images import WorkflowImageStorageError
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+
+def url(name, *args):
+    return reverse(f"admin:home_workflowblock_{name}", args=args)
+
+
+def grant(user, *operations):
+    permissions = Permission.objects.filter(
+        content_type__app_label="home",
+        codename__in=[f"{action}_workflowblock" for action in operations],
+    )
+    user.user_permissions.add(*permissions)
+
+
+def sign_in(actor, *, csrf=False):
+    client = Client(enforce_csrf_checks=csrf)
+    client.force_login(actor)
+    return client
+
+
+@pytest.fixture
+def actors(django_user_model):
+    owner = django_user_model.objects.create_user(
+        "workflow-owner", is_superuser=True, is_staff=True
+    )
+    editor = django_user_model.objects.create_user("workflow-editor", is_staff=True)
+    grant(editor, "add", "view", "change")
+    return owner, editor
+
+
+def heading_form(revision, text="Heading", **extra):
+    return {
+        "expected_revision": revision,
+        "position": 10,
+        "heading_text": text,
+        "heading_level": 2,
+        "is_visible": "on",
+        "display_type": "heading",
+        **extra,
+    }
+
+
+def test_type_forms_render_raw_html_with_intact_save_controls(
+    actors, settings, tmp_path
+):
+    owner, editor = actors
+    settings.MEDIA_ROOT = tmp_path
+    heading_id = add_heading(owner, heading_text="<title>Literal heading").block_id
+    markdown_id = workflow.add_block(
+        owner,
+        expected_revision=1,
+        block_type="markdown",
+        fields={"body_markdown": "<title>Literal Markdown"},
+    ).block_id
+    image_id = workflow.add_block(
+        owner,
+        expected_revision=2,
+        block_type="image",
+        fields=IMAGE | {"image_caption": "<title>Literal caption"},
+        upload=upload(),
+    ).block_id
+    client = sign_in(editor)
+    choices = client.get(url("add"))
+    assert choices.status_code == 200 and choices.content.count(b"?type=") == 3
+    type_cases = (
+        ("heading", heading_id, {"heading_text", "heading_level"}),
+        ("markdown", markdown_id, {"body_markdown"}),
+        (
+            "image",
+            image_id,
+            {"image_layout", "image_caption", "image_alt", "body_markdown", "upload"},
+        ),
+    )
+    for path, fields in (
+        (path, fields)
+        for kind, identifier, fields in type_cases
+        for path in (url("add") + f"?type={kind}", url("change", identifier))
+    ):
+        body = client.get(path).content.decode().split("<body", 1)[1]
+        assert not re.search(r"<title\b", body, re.I)
+        assert re.search(r'<input[^>]+type="submit"[^>]+name="_save"', body)
+        names = set(re.findall(r' name="([^"]+)"', body))
+        assert (
+            names
+            & {
+                "heading_text",
+                "heading_level",
+                "image_layout",
+                "image_caption",
+                "image_alt",
+                "body_markdown",
+                "upload",
+                "image_key",
+                "image-clear",
+                "block_type",
+            }
+            == fields
+        )
+        assert "expected_revision" in names
+        assert "_saveasnew" not in names and "deletelink" not in body
+    assert f"wf-section-{heading_id}".encode() in client.get(url("changelist")).content
+    assert (
+        f"wf-section-{heading_id}".encode()
+        in client.get(url("change", heading_id)).content
+    )
+
+
+def test_editor_add_change_reorder_and_visibility_use_actor_and_revision(actors):
+    owner, editor = actors
+    first = add_heading(owner)
+    client = sign_in(editor)
+    response = client.post(
+        url("add") + "?type=heading",
+        heading_form(
+            1,
+            "Editor heading",
+            position="",
+            is_visible="",
+            image_key="forged",
+        ),
+    )
+    assert response.status_code == 302
+    saved = WorkflowBlock.objects.get(heading_text="Editor heading")
+    assert saved.position == 20 and not saved.is_visible and saved.image_key == ""
+    response = client.post(
+        url("change", saved.pk),
+        heading_form(
+            2,
+            "Changed",
+            position=0,
+            block_type="image",
+            image_key="forged",
+        ),
+    )
+    assert response.status_code == 302
+    saved.refresh_from_db()
+    assert (saved.block_type, saved.position, saved.is_visible, saved.heading_text) == (
+        "heading",
+        0,
+        True,
+        "Changed",
+    )
+    assert WorkflowPageRevision.objects.get(number=2).actor == editor
+    assert WorkflowPageRevision.objects.get(number=3).actor_username == editor.username
+    assert LogEntry.objects.filter(user=editor, object_id=str(saved.pk)).count() == 2
+    result = workflow.reorder_blocks(
+        editor, expected_revision=3, positions={first.block_id: 50}
+    )
+    assert WorkflowPageRevision.objects.get(number=result.revision).actor == editor
+    before = database_state()
+    assert (
+        client.post(
+            url("change", saved.pk), heading_form(4, _saveasnew="1")
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            url("changelist"),
+            {
+                "action": "delete_selected",
+                "_selected_action": saved.pk,
+                "post": "yes",
+            },
+        ).status_code
+        == 200
+    )
+    assert database_state() == before
+
+
+def test_restricted_owner_routes_deny_before_object_or_snapshot_lookup(
+    actors, monkeypatch
+):
+    owner, editor = actors
+    block_id = add_heading(owner).block_id
+    client = sign_in(editor)
+    before = database_state()
+    model_admin = admin.site._registry[WorkflowBlock]
+
+    def unexpected_lookup(*args, **kwargs):
+        pytest.fail("A forbidden route read a Workflow block or revision.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(model_admin, "get_object", unexpected_lookup)
+        patch.setattr("home.workflow_admin.get_object_or_404", unexpected_lookup)
+        patch.setattr(workflow, "current_workflow_revision", unexpected_lookup)
+        patch.setattr(workflow, "workflow_history", unexpected_lookup)
+        for path in [
+            url("delete", block_id),
+            url("delete", uuid4()),
+            url("history", block_id),
+            url("history", uuid4()),
+            url("page_history"),
+            url("checkpoint"),
+            url("revision", 1),
+            url("revision", 400),
+            url("restore", 1),
+            url("restore", 400),
+            url("undo", 1),
+            url("undo", 400),
+        ]:
+            assert client.get(path).status_code == 403
+            assert (
+                client.post(
+                    path, {"expected_revision": 1, "name": "Forged"}
+                ).status_code
+                == 403
+            )
+    for path in [
+        reverse("admin:home_profile_changelist"),
+        reverse("admin:home_project_add"),
+        reverse("admin:home_sitecontent_changelist"),
+        reverse("admin:auth_user_changelist"),
+    ]:
+        assert client.get(path).status_code == 403
+    for model in ("profile", "project"):
+        for path in [
+            reverse(f"admin:home_{model}_markdown_preview"),
+            reverse(f"admin:home_{model}_markdown_preview_object", args=[999]),
+        ]:
+            assert client.post(path, {"markdown": "forged"}).status_code == 403
+    assert database_state() == before
+
+
+def test_anonymous_nonstaff_view_only_and_single_permission_roles(
+    actors, django_user_model
+):
+    owner, _ = actors
+    block_id = add_heading(owner).block_id
+    nonstaff = django_user_model.objects.create_user("nonstaff", is_superuser=True)
+    viewer = django_user_model.objects.create_user("viewer", is_staff=True)
+    adder = django_user_model.objects.create_user("adder", is_staff=True)
+    changer = django_user_model.objects.create_user("changer", is_staff=True)
+    grant(viewer, "view")
+    grant(adder, "add")
+    grant(changer, "change")
+    before = database_state()
+    for client in (Client(), sign_in(nonstaff)):
+        for name, args in (
+            ("changelist", ()),
+            ("add", ()),
+            ("change", (block_id,)),
+            ("page_history", ()),
+            ("restore", (0,)),
+            ("markdown_preview", ()),
+            ("delete", (block_id,)),
+        ):
+            assert client.post(url(name, *args), heading_form(1)).status_code == 302
+    client = sign_in(viewer)
+    assert client.get(url("changelist")).status_code == 200
+    view = client.get(url("change", block_id))
+    assert (
+        view.status_code == 200
+        and b"disabled" in view.content
+        and b'name="_save"' not in view.content
+    )
+    for path in [
+        url("add") + "?type=heading",
+        url("change", block_id),
+        url("change", uuid4()),
+        url("markdown_preview"),
+        url("markdown_preview_object", block_id),
+        url("markdown_preview_object", uuid4()),
+        url("page_history"),
+    ]:
+        assert client.post(path, heading_form(1)).status_code == 403
+    assert sign_in(adder).get(url("add") + "?type=image").status_code == 200
+    assert sign_in(adder).get(url("change", block_id)).status_code == 403
+    assert sign_in(changer).get(url("add")).status_code == 403
+    assert sign_in(changer).get(url("change", block_id)).status_code == 200
+    assert database_state() == before
+
+
+def test_every_workflow_mutation_and_preview_requires_csrf(actors):
+    owner, _ = actors
+    block_id = add_heading(owner).block_id
+    client = sign_in(owner, csrf=True)
+    before = database_state()
+    for path in [
+        url("add") + "?type=heading",
+        url("change", block_id),
+        url("delete", block_id),
+        url("checkpoint"),
+        url("restore", 0),
+        url("undo", 1),
+        url("markdown_preview") + "?mode=markdown",
+        url("markdown_preview_object", block_id) + "?mode=markdown",
+    ]:
+        assert client.post(path, heading_form(1)).status_code == 403
+    assert database_state() == before
+    assert client.get(url("checkpoint")).status_code == 405
+    assert client.get(url("markdown_preview")).status_code == 405
+
+
+def test_scoped_preview_matches_authoring_and_does_not_mutate(actors):
+    _, editor = actors
+    client = sign_in(editor)
+    assert (
+        client.post(
+            url("add") + "?type=markdown",
+            {
+                "expected_revision": 0,
+                "body_markdown": "#### Saved",
+            },
+        ).status_code
+        == 302
+    )
+    block = WorkflowBlock.objects.get()
+    before = database_state()
+    for text, mode, expected in [
+        ("#### Preview\n\n<script>literal</script>", "markdown", 200),
+        ("### Too high", "markdown", 400),
+        ("![image](/image.png)", "markdown", 400),
+        ("#### Heading", "image_companion", 400),
+        ("**Paired prose**", "image_companion", 200),
+        ("", "markdown", 400),
+        ("valid", "unknown", 400),
+        ("界" * 35000, "markdown", 400),
+        ("\ud800", "markdown", 400),
+    ]:
+        preview = client.post(
+            url("markdown_preview") + f"?mode={mode}",
+            {"markdown": text},
+            content_type="application/json",
+        )
+        assert preview.status_code == expected
+        if expected == 200 and mode == "markdown":
+            assert "<h4>Preview</h4>" in preview.json()["html"]
+            assert "<script>" not in preview.json()["html"]
+    path = url("markdown_preview_object", block.pk)
+    assert (
+        client.post(
+            path + "?mode=image_companion",
+            {"markdown": "Text"},
+            content_type="application/json",
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            path + "?mode=markdown",
+            {"markdown": "#### Correct"},
+            content_type="application/json",
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            url("markdown_preview_object", uuid4()) + "?mode=markdown",
+            {"markdown": "Text"},
+        ).status_code
+        == 404
+    )
+    rejected = client.post(
+        url("change", block.pk),
+        {
+            "expected_revision": 1,
+            "position": 10,
+            "body_markdown": "### Too high",
+        },
+    )
+    assert rejected.status_code == 400 and b"Use only H4, H5, or H6" in rejected.content
+    assert database_state() == before
+
+
+def test_stale_edit_and_delete_require_reconciliation(actors):
+    owner, editor = actors
+    first = add_heading(owner)
+    editor_client, owner_client = sign_in(editor), sign_in(owner)
+    edit = url("change", first.block_id)
+    delete = url("delete", first.block_id)
+    assert owner_client.get(delete).context["form"]["expected_revision"].value() == 1
+    assert editor_client.post(edit, heading_form(1, "Winner")).status_code == 302
+    for path in (edit, delete):
+        rejected = owner_client.post(path, heading_form(1, "Draft to reconcile"))
+        assert rejected.status_code == 409
+        assert rejected.context["form"]["expected_revision"].value() == "1"
+        assert b"Open the latest version in a new tab" in rejected.content
+    assert b"Winner" in editor_client.get(edit).content
+    assert owner_client.post(delete, {"expected_revision": 2}).status_code == 302
+    rejected = editor_client.post(edit, heading_form(2, "Draft to reconcile"))
+    assert rejected.status_code == 409 and b"Draft to reconcile" in rejected.content
+    assert rejected.context["form"]["expected_revision"].value() == "2"
+    assert not WorkflowBlock.objects.exists()
+    assert WorkflowPageState.objects.get().current_revision_id == 3
+
+
+def test_upload_runs_outside_admin_transaction_and_survives_log_failure(
+    actors,
+    settings,
+    tmp_path,
+    monkeypatch,
+):
+    _, editor = actors
+    settings.MEDIA_ROOT = tmp_path
+    model_admin = admin.site._registry[WorkflowBlock]
+    original_save = FileSystemStorage.save
+
+    def checked_save(storage, *args, **kwargs):
+        assert connection.get_autocommit() and not connection.in_atomic_block
+        return original_save(storage, *args, **kwargs)
+
+    def broken_log(*args, **kwargs):
+        assert connection.get_autocommit()
+        raise OperationalError("private database detail")
+
+    monkeypatch.setattr(FileSystemStorage, "save", checked_save)
+    monkeypatch.setattr(model_admin, "log_addition", broken_log)
+    client = sign_in(editor)
+    response = client.post(
+        url("add") + "?type=image",
+        {
+            **IMAGE,
+            "expected_revision": 0,
+            "position": "",
+            "is_visible": "on",
+            "upload": upload(),
+        },
+        follow=True,
+    )
+    assert b"admin activity log could not be updated" in response.content
+    assert b"private database detail" not in response.content
+    block = WorkflowBlock.objects.get()
+    assert WorkflowPageRevision.objects.get(number=1).actor == editor
+    with Image.open(tmp_path / block.image_key) as image:
+        assert (image.size, image.getpixel((0, 0))) == ((20, 10), (0, 128, 0))
+    assert b'id="workflow-current-image"' in client.get(url("change", block.pk)).content
+
+
+@pytest.mark.parametrize("stage", ["preflight", "locked"])
+def test_editor_group_permission_revocation_prevents_upload_commit(
+    actors,
+    settings,
+    tmp_path,
+    monkeypatch,
+    stage,
+):
+    _, editor = actors
+    settings.MEDIA_ROOT = tmp_path
+    add_permission = Permission.objects.get(
+        content_type__app_label="home", codename="add_workflowblock"
+    )
+    editor.user_permissions.remove(add_permission)
+    editors = Group.objects.create(name="Workflow editors")
+    editors.permissions.add(add_permission)
+    editor.groups.add(editors)
+    assert editor.has_perm("home.add_workflowblock")
+    before = database_state()
+    originals = (workflow.retained_history, FileSystemStorage.save)
+
+    if stage == "preflight":
+
+        def revoke_before_stage(*args, **kwargs):
+            editors.permissions.remove(add_permission)
+            return originals[0](*args, **kwargs)
+
+        def unexpected_save(*args, **kwargs):
+            pytest.fail("Upload must be authorized before staging.")
+
+        monkeypatch.setattr(workflow, "retained_history", revoke_before_stage)
+        monkeypatch.setattr(FileSystemStorage, "save", unexpected_save)
+    else:
+
+        def revoke_after_stage(storage, *args, **kwargs):
+            key = originals[1](storage, *args, **kwargs)
+            editors.permissions.remove(add_permission)
+            return key
+
+        monkeypatch.setattr(FileSystemStorage, "save", revoke_after_stage)
+    with pytest.raises(PermissionDenied):
+        workflow.add_block(
+            editor,
+            expected_revision=0,
+            block_type="image",
+            fields=IMAGE,
+            upload=upload(),
+        )
+    assert database_state() == before
+    assert list(tmp_path.rglob("*.png")) == []
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "message"),
+    [
+        (workflow.WorkflowLockTimeout("private"), 503, "Workflow page is busy"),
+        (workflow.WorkflowDriftError("private"), 409, "integrity check"),
+        (WorkflowImageStorageError("private"), 503, "Media storage could not complete"),
+    ],
+)
+def test_upload_rejections_keep_text_token_and_require_file_reselection(
+    actors,
+    monkeypatch,
+    settings,
+    tmp_path,
+    error,
+    status,
+    message,
+):
+    _, editor = actors
+    client = sign_in(editor)
+    settings.MEDIA_ROOT = tmp_path
+    before = database_state()
+
+    def reject(*args, **kwargs):
+        raise error
+
+    if isinstance(error, WorkflowImageStorageError):
+        monkeypatch.setattr(workflow, "stage_workflow_image", reject)
+    else:
+        monkeypatch.setattr(workflow, "_locked_page", reject)
+    response = client.post(
+        url("add") + "?type=image",
+        {
+            **IMAGE,
+            "expected_revision": 0,
+            "image_caption": "Retain this caption",
+            "upload": upload(),
+        },
+    )
+    assert response.status_code == status and message.encode() in response.content
+    assert b"private" not in response.content
+    assert (
+        b"Choose the file again" in response.content
+        and b"Retain this caption" in response.content
+    )
+    assert response.context["form"]["expected_revision"].value() == "0"
+    assert database_state() == before
+    assert list(tmp_path.rglob("*.png")) == []
+
+
+def test_history_capacity_warning_and_aggregate_rejection_are_visible(
+    actors, monkeypatch
+):
+    owner, editor = actors
+    client = sign_in(editor)
+    monkeypatch.setattr(workflow, "MAX_PAGE_MARKDOWN_BYTES", 10)
+    monkeypatch.setattr(workflow, "MAX_REVISIONS", 3)
+    path = url("add") + "?type=markdown"
+    first = client.post(
+        path, {"expected_revision": 0, "body_markdown": "12345678"}, follow=True
+    )
+    assert b"Workflow capacity: page Markdown bytes: 8/10" in first.content
+    before = database_state()
+    rejected = client.post(
+        path, {"expected_revision": 1, "body_markdown": "Text over capacity"}
+    )
+    assert rejected.status_code == 400
+    assert b"page Markdown bytes exceeds the limit of 10" in rejected.content
+    assert b"Text over capacity" in rejected.content
+    assert rejected.context["form"]["expected_revision"].value() == "1"
+    assert database_state() == before
+    owner_client = sign_in(owner)
+    history = owner_client.get(url("page_history"))
+    assert b"At least 80% used" in history.content
+    assert b"Page Markdown bytes 8 of 10" in history.content
+    assert (
+        client.post(path, {"expected_revision": 1, "body_markdown": "ok"}).status_code
+        == 302
+    )
+    at_cap = owner_client.get(url("restore", 1))
+    assert b"Retained revisions 3 of 3" in at_cap.content
+    assert (
+        b"ordinary changes that would create a revision are blocked" in at_cap.content
+    )
+    assert (
+        owner_client.post(url("restore", 1), {"expected_revision": 2}).status_code
+        == 302
+    )
+    assert WorkflowPageState.objects.get().current_revision_id == 3
+
+
+def test_owner_checkpoint_restore_and_undo_after_restoring_away_from_missing_image(
+    actors,
+    settings,
+    tmp_path,
+):
+    owner, _ = actors
+    settings.MEDIA_ROOT = tmp_path
+    client = sign_in(owner)
+    first = add_heading(owner)
+    timestamp = WorkflowPageState.objects.get().content_updated_at
+    assert (
+        client.post(
+            url("checkpoint"), {"expected_revision": 1, "name": "Original"}
+        ).status_code
+        == 302
+    )
+    assert WorkflowPageState.objects.get().content_updated_at == timestamp
+    assert WorkflowCheckpoint.objects.get().revision_id == 1
+    assert b"Original" in client.get(url("page_history")).content
+    assert (
+        client.post(
+            url("add") + "?type=image",
+            {
+                **IMAGE,
+                "expected_revision": 1,
+                "upload": upload(),
+            },
+        ).status_code
+        == 302
+    )
+    image = WorkflowBlock.objects.get(block_type="image")
+    detail = client.get(url("revision", 2))
+    assert detail.status_code == 200 and image.image_key.encode() in detail.content
+    history = client.get(url("page_history"))
+    assert (
+        history.status_code == 200
+        and b"Retained image keys 1 of 100" in history.content
+    )
+    assert all(
+        "payload" in rev.get_deferred_fields() for rev in history.context["page"]
+    )
+    (tmp_path / image.image_key).unlink()
+    confirm = client.get(url("restore", 1))
+    assert confirm.status_code == 200 and b"Remove" in confirm.content
+    assert confirm.context["form"]["expected_revision"].value() == 2
+    assert client.post(url("restore", 1), {"expected_revision": 1}).status_code == 409
+    assert client.post(url("restore", 1), {"expected_revision": 2}).status_code == 302
+    assert WorkflowBlock.objects.get().pk == first.block_id
+    assert b"Undo last restore" in client.get(url("page_history")).content
+    undo = client.get(url("undo", 3))
+    assert undo.status_code == 200 and b"Add" in undo.content
+    assert undo.context["form"]["expected_revision"].value() == 3
+    before = database_state()
+    blocked = client.post(url("undo", 3), {"expected_revision": 3})
+    assert (
+        blocked.status_code == 409
+        and b"required by this revision is missing" in blocked.content
+    )
+    assert database_state() == before

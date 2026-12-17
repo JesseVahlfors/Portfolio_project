@@ -11,7 +11,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 from django.urls import reverse
 
-from home.admin import MAX_PREVIEW_REQUEST_BYTES, ProfileAdmin, ProjectAdmin
+from home.admin import ProfileAdmin, ProjectAdmin
+from home.admin_markdown import MAX_PREVIEW_REQUEST_BYTES
 from home.markdown import MAX_MARKDOWN_BYTES, render_markdown
 from home.models import Profile, Project
 
@@ -249,7 +250,7 @@ def test_admin_preview_bounds_request_body_before_parsing_and_unicode_markdown_l
     # Request body larger than 1 MiB rejected before payload parsing (HTTP 413).
     huge_body = b"x" * (MAX_PREVIEW_REQUEST_BYTES + 1)
     with patch(
-        "home.admin._extract_markdown_payload",
+        "home.admin_markdown._extract_markdown_payload",
         side_effect=AssertionError("must not parse oversized body"),
     ):
         huge_resp = admin_client.post(

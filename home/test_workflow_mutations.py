@@ -14,6 +14,7 @@ from django.core.management.base import CommandError
 from django.db import OperationalError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.recorder import MigrationRecorder
+from django.test.utils import CaptureQueriesContext
 from PIL import Image
 
 from . import workflow_mutations as workflow
@@ -201,8 +202,8 @@ def test_full_page_checkpoints_noops_and_undo_preserve_identities(owner, storage
     assert storage.deleted == []
 
 
-def test_empty_read_does_not_initialize_and_owner_boundary_precedes_lookups(
-    owner, django_user_model, django_assert_num_queries, storage
+def test_empty_read_does_not_initialize_and_permission_boundary_precedes_lookups(
+    owner, django_user_model, storage
 ):
     WorkflowPageState.objects.all().delete()
     WorkflowPageRevision.objects.all().delete()
@@ -231,8 +232,10 @@ def test_empty_read_does_not_initialize_and_owner_boundary_precedes_lookups(
             lambda: workflow.current_workflow_revision(actor),
             lambda: workflow.workflow_history(actor),
         ):
-            with django_assert_num_queries(0), pytest.raises(PermissionDenied):
+            with CaptureQueriesContext(connection) as queries, pytest.raises(PermissionDenied):
                 operation()
+            # Staff permission checks can query Django auth, but never Workflow.
+            assert all('"home_workflow' not in query["sql"] for query in queries)
     assert storage.objects == {}
     assert storage.probed == []
 
@@ -242,6 +245,111 @@ def test_empty_read_does_not_initialize_and_owner_boundary_precedes_lookups(
         add_image(stale_owner, storage)
     assert not WorkflowPageState.objects.exists()
     assert storage.objects == {}
+
+
+@pytest.mark.parametrize("timing", ["before", "between", "same_revision"])
+def test_missing_image_replacement_distinguishes_stale_revision(
+    timing, owner, storage, monkeypatch
+):
+    image = add_image(owner, storage)
+    original_objects = storage.objects.copy()
+    observed = workflow._observed_revision
+    reads = []
+
+    def remove_image():
+        return workflow.delete_block(owner, expected_revision=1, block_id=image.block_id)
+
+    if timing != "between":
+        remove_image()
+    else:
+        def revision_then_delete(using):
+            revision = observed(using)
+            reads.append(revision)
+            if len(reads) == 1:
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    _, result = pool.submit(on_separate_connection, remove_image).result(timeout=10)
+                assert result.revision == 2
+            return revision
+
+        monkeypatch.setattr(workflow, "_observed_revision", revision_then_delete)
+
+    def unexpected_stage(*args, **kwargs):
+        pytest.fail("A rejected replacement must not stage an upload.")
+
+    monkeypatch.setattr(workflow, "stage_workflow_image", unexpected_stage)
+    if timing == "same_revision":
+        with pytest.raises(ValidationError, match="no longer exists"):
+            workflow.change_block(
+                owner, expected_revision=2, block_id=image.block_id, fields={},
+                upload=upload(), storage=storage,
+            )
+    else:
+        with pytest.raises(workflow.WorkflowConflict, match="Expected Workflow revision 1, found 2"):
+            workflow.change_block(
+                owner, expected_revision=1, block_id=image.block_id, fields={},
+                upload=upload(), storage=storage,
+            )
+    if timing == "between":
+        assert reads == [1, 2]
+    assert not WorkflowBlock.objects.exists()
+    assert list(WorkflowPageRevision.objects.values_list("action", flat=True)) == [
+        "delete", "add", "baseline",
+    ]
+    assert WorkflowPageState.objects.get().current_revision_id == 2
+    assert storage.objects == original_objects
+    assert storage.deleted == []
+
+
+@pytest.mark.parametrize("name", ["\ud800", "A\x00B", "a" * 101, " \n "])
+def test_invalid_checkpoint_name_is_rejected_before_lock_or_name_query(owner, name, monkeypatch):
+    add_heading(owner)
+    before = database_state()
+
+    def unexpected_lock(*args, **kwargs):
+        pytest.fail("Checkpoint text must be validated before taking the page lock.")
+
+    monkeypatch.setattr(workflow, "_lock_state", unexpected_lock)
+    with CaptureQueriesContext(connection) as queries, pytest.raises(ValidationError):
+        workflow.create_checkpoint(owner, expected_revision=1, name=name)
+    assert all('"home_workflowcheckpoint' not in query["sql"] for query in queries)
+    assert database_state() == before
+
+
+def test_checkpoint_unicode_and_duplicate_preserve_page_and_revision(owner):
+    add_heading(owner)
+    before = database_state()
+    workflow.create_checkpoint(owner, expected_revision=1, name=" Révision 安定 ")
+    labeled = database_state()
+    assert labeled[:3] == before[:3]
+    assert WorkflowCheckpoint.objects.get().name == "Révision 安定"
+    with pytest.raises(ValidationError, match="already exists"):
+        workflow.create_checkpoint(owner, expected_revision=1, name="Révision 安定")
+    assert database_state() == labeled
+
+
+def test_history_page_count_and_lazy_rows_are_stable_across_concurrent_append(owner):
+    first = add_heading(owner)
+    for current in range(1, 25):
+        workflow.change_block(
+            owner, expected_revision=current, block_id=first.block_id,
+            fields={"heading_text": f"Revision {current + 1}"},
+        )
+
+    with CaptureQueriesContext(connection) as queries:
+        page = workflow.workflow_history(owner, page_number=2)
+        assert page.paginator.count == 26 and page.paginator.num_pages == 2
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            _, result = pool.submit(on_separate_connection, lambda: add_heading(owner, 25)).result(timeout=10)
+        assert result.revision == 26
+        rows = list(page)
+        assert [row.number for row in rows] == [0]
+        assert all("payload" in row.get_deferred_fields() for row in rows)
+        fresh = workflow.workflow_history(owner, page_number=2)
+        assert fresh.paginator.count == 27 and fresh.paginator.num_pages == 2
+        assert [row.number for row in fresh] == [1, 0]
+        assert all("payload" in row.get_deferred_fields() for row in fresh)
+    assert all(query["sql"].lstrip().startswith("SELECT") for query in queries)
+    assert WorkflowPageState.objects.get().current_revision_id == 26
 
 
 def test_retired_actor_keeps_history_and_recovery_models_have_no_editor(
@@ -266,7 +374,6 @@ def test_retired_actor_keeps_history_and_recovery_models_have_no_editor(
     with pytest.raises(ValidationError, match="retained"):
         revision.delete()
     for model in (
-        WorkflowBlock,
         WorkflowPageRevision,
         WorkflowPageState,
         WorkflowCheckpoint,

@@ -1,0 +1,2 @@
+{{ row.block_type|capfirst }} · Position {{ row.position }} · {{ row.is_visible|yesno:"Visible,Hidden" }}
+<br>{{ row.heading_text|default:row.image_alt|default:row.body_markdown|truncatechars:90 }}

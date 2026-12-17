@@ -1,0 +1,14 @@
+<details{% if capacity_open %} open{% endif %}>
+  <summary>Workflow capacity</summary>
+  <ul>
+    {% for label, used, limit, warning in limits %}
+      <li{% if warning %} class="warning"{% endif %}>
+        {{ label|capfirst }} {{ used }} of {{ limit }}.
+        {% if used >= limit %}<strong>Limit reached.</strong>
+        {% elif warning %}<strong>At least 80% used.</strong>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  <p>At the revision limit, ordinary changes that would create a revision are blocked. Restore and undo can still append revisions if the target meets content and retained image limits. Named checkpoints have their own limit.</p>
+  <p>History is retained. The admin has no history pruning or media recovery controls.</p>
+</details>

@@ -1,0 +1,10 @@
+{% extends "admin/home/workflowblock/base.html" %}
+
+{% block workflow_content %}
+  <p>Choose the type of block to add.</p>
+  <ul>
+    {% for label, url in choices %}
+      <li><a href="{{ url }}">{{ label }}</a></li>
+    {% endfor %}
+  </ul>
+{% endblock %}
