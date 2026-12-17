@@ -13,6 +13,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import OperationalError, connection, connections, transaction
 from django.db.migrations.executor import MigrationExecutor
+from django.db.migrations.recorder import MigrationRecorder
 from PIL import Image
 
 from . import workflow_mutations as workflow
@@ -1022,26 +1023,107 @@ def test_orphan_report_scopes_listing_and_protects_live_hidden_history_and_drift
     assert output.getvalue() == ""
 
 
-def test_migration_seeds_empty_baseline_and_reversal_leaves_live_rows_untouched():
-    old_target = [("home", "0022_workflowblock")]
-    new_target = [("home", "0023_workflow_page_history")]
+WORKFLOW_BLOCK_MIGRATION = ("home", "0022_workflowblock")
+WORKFLOW_HISTORY_MIGRATION = ("home", "0023_workflow_page_history")
+NONEMPTY_WORKFLOW_ERROR = "requires an empty WorkflowBlock table"
+
+
+def assert_history_migration_unapplied():
+    applied = MigrationRecorder(connection).applied_migrations()
+    assert WORKFLOW_BLOCK_MIGRATION in applied
+    assert WORKFLOW_HISTORY_MIGRATION not in applied
+    tables = set(connection.introspection.table_names())
+    assert WorkflowBlock._meta.db_table in tables
+    assert tables.isdisjoint(
+        model._meta.db_table
+        for model in (WorkflowPageRevision, WorkflowCheckpoint, WorkflowPageState)
+    )
+
+
+def restore_latest_schema():
+    executor = MigrationExecutor(connection)
+    executor.migrate(executor.loader.graph.leaf_nodes())
+
+
+def test_empty_workflow_migration_seeds_revision_zero_and_enables_first_write(owner):
     try:
-        MigrationExecutor(connection).migrate(old_target)
-        block = WorkflowBlock.objects.create(block_type="heading", **HEADING)
-        before = list(WorkflowBlock.objects.values())
-        MigrationExecutor(connection).migrate(new_target)
+        MigrationExecutor(connection).migrate([WORKFLOW_BLOCK_MIGRATION])
+        assert not WorkflowBlock.objects.exists()
+        MigrationExecutor(connection).migrate([WORKFLOW_HISTORY_MIGRATION])
         state = WorkflowPageState.objects.get()
         assert state.current_revision_id == 0 and state.content_updated_at is None
         assert state.current_revision.payload == {"version": 1, "blocks": []}
         assert state.current_revision.digest == snapshot([]).digest
-        assert list(WorkflowBlock.objects.values()) == before
-        MigrationExecutor(connection).migrate(old_target)
+        assert WorkflowPageRevision.objects.count() == 1
+        assert workflow.current_workflow_revision(owner) == 0
+
+        mutation = add_heading(owner, revision=0)
+        assert mutation.revision == 1
+        assert WorkflowBlock.objects.get().pk == mutation.block_id
+        assert WorkflowPageState.objects.get().current_revision_id == 1
         assert (
-            WorkflowPageRevision._meta.db_table
-            not in connection.introspection.table_names()
+            WorkflowPageRevision.objects.get(number=1).payload
+            == snapshot(WorkflowBlock.objects.all()).payload
         )
-        assert WorkflowBlock.objects.get().pk == block.pk
+    finally:
+        restore_latest_schema()
+
+
+@pytest.mark.parametrize("is_visible", [True, False], ids=["visible", "hidden-only"])
+def test_populated_workflow_migration_rolls_back_and_can_retry_when_empty(is_visible):
+    block = None
+    try:
+        executor = MigrationExecutor(connection)
+        executor.migrate([WORKFLOW_BLOCK_MIGRATION])
+        before_apps = executor.loader.project_state([WORKFLOW_BLOCK_MIGRATION]).apps
+        historical_block = before_apps.get_model("home", "WorkflowBlock")
+        block = historical_block.objects.create(
+            block_type="image",
+            position=10,
+            is_visible=is_visible,
+            image_key=f"{WORKFLOW_IMAGE_PREFIX}synthetic-before-migration.png",
+            **IMAGE,
+        )
+        before = list(historical_block.objects.values())
+
+        with pytest.raises(RuntimeError, match=NONEMPTY_WORKFLOW_ERROR) as error:
+            MigrationExecutor(connection).migrate([WORKFLOW_HISTORY_MIGRATION])
+        assert "Preserve the existing rows and media" in str(error.value)
+        assert "separately reviewed recovery decision" in str(error.value)
+        assert_history_migration_unapplied()
+        assert list(historical_block.objects.values()) == before
+
+        # Prepare an empty synthetic table explicitly before retrying.
+        historical_block.objects.filter(pk=block.pk).delete()
+        MigrationExecutor(connection).migrate([WORKFLOW_HISTORY_MIGRATION])
+        assert WorkflowPageState.objects.get().current_revision_id == 0
+        assert WorkflowPageRevision.objects.get().payload == snapshot([]).payload
+    finally:
+        if block is not None:
+            WorkflowBlock.objects.filter(pk=block.pk).delete()
+        restore_latest_schema()
+
+
+def test_workflow_migration_reversal_preserves_live_rows_and_reapply_rejects_them(
+    owner,
+):
+    block_id = None
+    try:
+        MigrationExecutor(connection).migrate([WORKFLOW_BLOCK_MIGRATION])
+        MigrationExecutor(connection).migrate([WORKFLOW_HISTORY_MIGRATION])
+        block_id = add_heading(owner, is_visible=False).block_id
+        workflow.create_checkpoint(owner, expected_revision=1, name="Before reversal")
+        before = list(WorkflowBlock.objects.values())
+
+        MigrationExecutor(connection).migrate([WORKFLOW_BLOCK_MIGRATION])
+        assert_history_migration_unapplied()
+        assert list(WorkflowBlock.objects.values()) == before
+
+        with pytest.raises(RuntimeError, match=NONEMPTY_WORKFLOW_ERROR):
+            MigrationExecutor(connection).migrate([WORKFLOW_HISTORY_MIGRATION])
+        assert_history_migration_unapplied()
         assert list(WorkflowBlock.objects.values()) == before
     finally:
-        executor = MigrationExecutor(connection)
-        executor.migrate(executor.loader.graph.leaf_nodes())
+        if block_id is not None:
+            WorkflowBlock.objects.filter(pk=block_id).delete()
+        restore_latest_schema()

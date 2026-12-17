@@ -176,8 +176,13 @@ revision. `current_workflow_revision` and `workflow_history` are owner-only
 reads and the history listing uses 25 revisions per page. The recovery models
 have no default permissions and none of these models has a writable admin.
 
-Migration 0023 seeds an empty revision 0 and its singleton state. A first
-write after a database flush can initialize both rows together. PostgreSQL
+Migration 0023 requires an empty WorkflowBlock table, including hidden blocks.
+It holds a PostgreSQL table lock through commit while checking the precondition
+and seeding empty revision 0 and its singleton state. A populated table aborts
+the migration and rolls back the new recovery tables while preserving the live
+rows and their stored media. Keep Workflow writes paused, preserve the data,
+and obtain a separately reviewed recovery decision before retrying.
+A first write after a database flush can initialize both rows together. PostgreSQL
 serializes writes on the singleton with a three-second acquisition deadline.
 Under that lock the service checks the expected revision and compares the
 live page with the latest snapshot. Version 1 is ordered JSON containing
@@ -218,10 +223,12 @@ cannot detect transient changes that leave no drift. Direct inserts can also
 bypass the singleton lock. For an incident, pause
 editorial writes, capture the live rows and retained history, and investigate
 the database and storage before making a separately reviewed recovery decision.
-Reversing migration 0023 drops history, checkpoint metadata and the singleton.
-Live Workflow blocks and stored objects are preserved. Reapplying creates an
-empty baseline, so remaining blocks cause drift until the owner reconciles the
-incident. Preserve a database backup before a reversal if history may be needed.
+Before reversing migration 0023, pause Workflow writes and secure a database
+backup with a verified restore. Reversal drops history, checkpoint metadata
+and the singleton while preserving live blocks and stored objects. Reapplying
+0023 to a table with surviving blocks aborts under the same empty-table
+precondition. Preserve those blocks and the backup until the owner has a
+separately reviewed plan to recover a consistent set of live rows and history.
 
 Use `python manage.py list_orphaned_workflow_uploads` with the intended
 database and Workflow storage to report candidate keys from

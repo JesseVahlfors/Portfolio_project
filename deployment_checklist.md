@@ -48,6 +48,22 @@ to auto-deploy.
     ignored because `prod.py` hardcodes `DEBUG = False`; keep
     `AWS_REQUEST_CHECKSUM_CALCULATION` and `AWS_RESPONSE_CHECKSUM_VALIDATION`,
     which `prod.py` reads.)
+- **Workflow history migration and rollback (0023):**
+  - Before applying 0023 during an authorized release, confirm the verified
+    database and media backups and pause and drain all Workflow writers.
+    Confirm with a read-only check that `home_workflowblock` is empty,
+    including hidden rows. The migration enforces this check before seeding
+    empty revision 0.
+  - If any blocks exist, stop the release and preserve the rows, media and
+    backups. Obtain a separately reviewed recovery decision from Jesse
+    before retrying. Migration 0023 rolls back its schema changes on
+    rejection and leaves the existing rows intact.
+  - Before reversing 0023, pause Workflow writes and verify a restorable
+    backup that includes recovery history. Schema reversal removes revisions,
+    checkpoints and the state pointer while preserving live blocks and
+    media. Reapplying 0023 with those blocks still present aborts. Preserve
+    the surviving content and recover a consistent database state through
+    the separately reviewed plan before retrying.
 - **Trusted proxy boundary gate and staged HSTS:**
   - Verify the HTTPS scheme Django will receive before releasing behind Render.
     [Render terminates TLS at its edge](https://render.com/docs/web-services#connecting-from-the-public-internet)

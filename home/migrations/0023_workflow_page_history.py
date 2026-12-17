@@ -8,6 +8,18 @@ from django.db import migrations, models
 
 def seed_empty_page(apps, schema_editor):
     using = schema_editor.connection.alias
+    block = apps.get_model("home", "WorkflowBlock")
+    # Keep PostgreSQL writers out between the emptiness check and the commit.
+    table = schema_editor.quote_name(block._meta.db_table)
+    schema_editor.execute(f"LOCK TABLE {table} IN SHARE MODE")
+    if block.objects.using(using).exists():
+        raise RuntimeError(
+            "Migration home.0023 requires an empty WorkflowBlock table before "
+            "seeding revision 0. Preserve the existing rows and media, pause "
+            "Workflow writes, verify the backup, and obtain a separately reviewed "
+            "recovery decision before retrying."
+        )
+
     revision = apps.get_model("home", "WorkflowPageRevision")
     state = apps.get_model("home", "WorkflowPageState")
     # SHA-256 of the UTF-8 bytes {"blocks":[],"version":1}.
