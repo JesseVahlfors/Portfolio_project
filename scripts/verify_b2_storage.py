@@ -5,6 +5,8 @@ explicit opt-in (`--confirm-isolated-b2-test`), dedicated isolated test-bucket
 environment variables, B2 credential-level isolation checks (via both B2 native
 key metadata and S3 cross-bucket probes), and a disposable local PostgreSQL
 test database (`portfolio_project.settings.test`).
+The Profile verifier runs by default. Also pass `--verify-workflow` after
+obtaining separate authorization for the Workflow release checks.
 """
 
 from __future__ import annotations
@@ -347,8 +349,7 @@ def _verify_workflow_storage(storage, created_keys):
         raise B2VerificationError("Workflow restore undo did not recover the replacement key.")
 
 
-def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, object]:
-    """Run isolated Profile and Workflow upload, readback, retention and recovery."""
+def _setup_django():
     repo_root = str(Path(__file__).resolve().parents[1])
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
@@ -358,12 +359,34 @@ def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, objec
     os.environ.setdefault("AWS_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED")
 
     import django
-    from django.core.files.storage import storages
+
+    django.setup()
+
+
+def _isolated_s3_storage(config, run_prefix, **options):
+    return {
+        "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
+        "OPTIONS": {
+            "access_key": config.key_id,
+            "secret_key": config.key,
+            "bucket_name": config.bucket_name,
+            "region_name": config.region_name,
+            "endpoint_url": config.endpoint_url,
+            "addressing_style": "virtual",
+            "querystring_auth": False,
+            "location": run_prefix,
+            **options,
+        },
+    }
+
+
+def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, object]:
+    """Run the isolated Profile upload, replacement, readback and cleanup checks."""
+    _setup_django()
+
     from django.core.files.uploadedfile import SimpleUploadedFile
     from django.test import override_settings
     from django.test.utils import setup_databases, teardown_databases
-
-    django.setup()
 
     from home.models import Profile
 
@@ -377,42 +400,13 @@ def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, objec
 
     run_prefix = f"{config.prefix}{uuid4().hex}/"
     storages_override = {
-        "default": {
-            "BACKEND": "storages.backends.s3boto3.S3Boto3Storage",
-            "OPTIONS": {
-                "access_key": config.key_id,
-                "secret_key": config.key,
-                "bucket_name": config.bucket_name,
-                "region_name": config.region_name,
-                "endpoint_url": config.endpoint_url,
-                "addressing_style": "virtual",
-                "querystring_auth": False,
-                "location": run_prefix,
-            },
-        },
+        "default": _isolated_s3_storage(config, run_prefix),
         "staticfiles": {
             "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
         },
     }
-    storages_override["workflow_images"] = {
-        "BACKEND": storages_override["default"]["BACKEND"],
-        "OPTIONS": {
-            **storages_override["default"]["OPTIONS"],
-            "file_overwrite": False,
-            "client_config": Config(
-                connect_timeout=3,
-                read_timeout=10,
-                retries={"mode": "standard", "total_max_attempts": 1},
-                s3={"addressing_style": "virtual"},
-                request_checksum_calculation="WHEN_REQUIRED",
-                response_checksum_validation="WHEN_REQUIRED",
-            ),
-        },
-    }
-
     old_config = setup_databases(verbosity=0, interactive=False)
     created_keys: list[str] = []
-    workflow_keys: list[str] = []
     profile = None
     try:
         with override_settings(STORAGES=storages_override):
@@ -481,20 +475,11 @@ def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, objec
                     f"Cleared key was not deleted after commit: {full_key2}"
                 )
 
-            try:
-                _verify_workflow_storage(storages["workflow_images"], workflow_keys)
-            except B2VerificationError:
-                raise
-            except Exception as error:
-                raise B2VerificationError(
-                    f"Workflow lifecycle under '{run_prefix}' failed ({type(error).__name__})."
-                ) from None
             return {
                 "run_prefix": run_prefix,
                 "initial_full_key": full_key1,
                 "replacement_full_key": full_key2,
                 "cleaned_keys": [full_key1, full_key2],
-                "workflow_keys": [f"{run_prefix}{key}" for key in workflow_keys],
             }
     finally:
         try:
@@ -506,22 +491,64 @@ def verify_django_storage_lifecycle(config: IsolatedB2Config) -> dict[str, objec
                             storage.delete(key)
                         except Exception:
                             pass
-                workflow_storage = storages["workflow_images"]
-                failed_cleanup = []
-                for key in set(workflow_keys):
-                    try:
-                        workflow_storage.delete(key)
-                        _expect_workflow_image_missing(key, workflow_storage)
-                    except Exception:
-                        failed_cleanup.append(f"{run_prefix}{key}")
-                if failed_cleanup:
-                    raise B2VerificationError(
-                        f"Workflow test cleanup could not be verified for {sorted(failed_cleanup)}."
-                    )
                 if profile is not None and profile.pk is not None:
                     profile.delete()
         finally:
             teardown_databases(old_config, verbosity=0)
+
+
+def verify_django_workflow_lifecycle(config: IsolatedB2Config) -> str:
+    """Run the Workflow checks and verify cleanup before reporting success."""
+    _setup_django()
+
+    from django.conf import settings
+    from django.core.files.storage import storages
+    from django.test import override_settings
+    from django.test.utils import setup_databases, teardown_databases
+
+    run_prefix = f"{config.prefix}{uuid4().hex}/"
+    workflow_storage = _isolated_s3_storage(
+        config,
+        run_prefix,
+        file_overwrite=False,
+        client_config=Config(
+            connect_timeout=3,
+            read_timeout=10,
+            retries={"mode": "standard", "total_max_attempts": 1},
+            s3={"addressing_style": "virtual"},
+            request_checksum_calculation="WHEN_REQUIRED",
+            response_checksum_validation="WHEN_REQUIRED",
+        ),
+    )
+    tracked_keys: list[str] = []
+    storage_settings = {**settings.STORAGES, "workflow_images": workflow_storage}
+    old_config = setup_databases(verbosity=0, interactive=False)
+    try:
+        with override_settings(STORAGES=storage_settings):
+            storage = storages["workflow_images"]
+            try:
+                _verify_workflow_storage(storage, tracked_keys)
+            except B2VerificationError:
+                raise
+            except Exception as error:
+                raise B2VerificationError(
+                    f"Workflow lifecycle under '{run_prefix}' failed ({type(error).__name__})."
+                ) from None
+            finally:
+                failed_cleanup = []
+                for key in dict.fromkeys(tracked_keys):
+                    try:
+                        storage.delete(key)
+                        _expect_workflow_image_missing(key, storage)
+                    except Exception:
+                        failed_cleanup.append(f"{run_prefix}{key}")
+                if failed_cleanup:
+                    raise B2VerificationError(
+                        f"Workflow test cleanup could not be verified for {failed_cleanup}."
+                    )
+    finally:
+        teardown_databases(old_config, verbosity=0)
+    return run_prefix
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -535,6 +562,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--confirm-isolated-b2-test",
         action="store_true",
         help="Explicit opt-in required before touching isolated B2 test storage.",
+    )
+    parser.add_argument(
+        "--verify-workflow",
+        action="store_true",
+        help="Also run the separately authorized M3-T07 Workflow checks.",
     )
     return parser.parse_args(argv)
 
@@ -565,8 +597,21 @@ def main(argv: list[str] | None = None) -> int:
         f"under '{lifecycle['run_prefix']}'."
     )
     print(f"Initial key (deleted on replace): {lifecycle['initial_full_key']}")
-    print(f"Replacement key (deleted on clear): {lifecycle['replacement_full_key']}")
-    print("Verified Workflow upload, full-resolution readback, retention, restore, undo and cleanup.")
+    print(f"Replacement key (deleted on clear): {lifecycle['replacement_full_key']}", flush=True)
+
+    if args.verify_workflow:
+        try:
+            run_prefix = verify_django_workflow_lifecycle(config)
+        except B2VerificationError as exc:
+            print(f"Workflow B2 verification failed: {exc}", file=sys.stderr)
+            return 1
+        except Exception as exc:
+            print(f"Workflow B2 verification failed ({type(exc).__name__}).", file=sys.stderr)
+            return 1
+        print(
+            f"Verified Workflow upload, full-resolution readback, retention, restore, "
+            f"undo and cleanup under '{run_prefix}'."
+        )
     return 0
 
 

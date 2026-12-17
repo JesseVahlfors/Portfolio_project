@@ -83,6 +83,10 @@ to auto-deploy.
     key must be active, scoped to the isolated test bucket and compatible with
     the test prefix. Native authorization must confirm bucket scope, required
     data capabilities and absence of forbidden administrative capabilities.
+    Record the credential-isolation and Profile success lines as evidence for
+    this cutover prerequisite. The command above runs the Profile checks only.
+    If a separately authorized combined run later fails its Workflow checks,
+    its completed isolation and Profile results still apply to this prerequisite.
   - During the authorized release, swap Render's `B2_APPLICATION_KEY_ID` and
     `B2_APPLICATION_KEY` to the new least-privilege production key scoped only
     to the production media bucket. Keep the previous overprivileged
@@ -103,7 +107,7 @@ to auto-deploy.
   bucket and configured prefix under `media/`. Set `B2_FORBIDDEN_BUCKETS` to an
   existing isolated control bucket in the same region. Review the target,
   permissions and prefix, then invoke
-  `python -m scripts.verify_b2_storage --confirm-isolated-b2-test`.
+  `python -m scripts.verify_b2_storage --confirm-isolated-b2-test --verify-workflow`.
   Both `HeadBucket` and `ListObjectsV2` must confirm authorization denial on
   that control bucket before the verifier stages any data. Each run uses a
   fresh subprefix. Verify Workflow full-resolution readback, replacement with
@@ -113,6 +117,10 @@ to auto-deploy.
   Missing buckets, malformed requests, region redirects or mismatches, and
   transient or unexpected errors leave the gate incomplete. A cross-region
   response requires a correctly configured same-region control and a rerun.
+  Complete the T07 gate only when this invocation exits successfully and
+  reports `Verified Workflow` with its isolated run prefix. A Profile-only
+  success or a combined run that exits with a Workflow error leaves T07 open,
+  even if it already reported successful isolation and Profile checks.
   Record non-secret results in the private release record.
 - **Manual release and live smoke checks:**
   - Trigger the manual release only after explicit owner authorization. Check
