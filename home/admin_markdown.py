@@ -9,6 +9,7 @@ from django.contrib import admin
 from django.contrib.admin.utils import unquote
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse, QueryDict
+from django.http.request import RawPostDataException
 from django.urls import path, reverse
 from django.utils.html import format_html
 
@@ -34,7 +35,11 @@ def _read_bounded_preview_body(request) -> bytes | None:
             raise ValueError("Invalid Content-Length header.")
 
     if getattr(request, "_read_started", False):
-        body = request.body
+        try:
+            body = request.body
+        except RawPostDataException as error:
+            # CSRF processing may already have consumed a forged multipart body.
+            raise ValueError("Unsupported preview content type.") from error
         return None if len(body) > MAX_PREVIEW_REQUEST_BYTES else body
 
     body = request.read(MAX_PREVIEW_REQUEST_BYTES + 1)

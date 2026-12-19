@@ -18,8 +18,15 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import path, include
 
+from home.admin_permissions import permitted_shortcut
+
 urlpatterns = [
     path('', include("home.urls")),
+    # Keep Django's named view_on_site URL while protecting its object lookup.
+    path(
+        'admin/r/<path:content_type_id>/<path:object_id>/',
+        admin.site.admin_view(permitted_shortcut),
+    ),
     path('admin/', admin.site.urls),
     path('JSON_parser/', include("json_parser.urls")),
     path('compression_demo/', include("compression_demo.urls")),
