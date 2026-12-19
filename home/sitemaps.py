@@ -9,7 +9,7 @@ class MainViewSitemap(Sitemap):
     priority = 1.0
 
     def items(self):
-        return ["home/main_page", "home/projects"]
+        return ["home/main_page", "home/projects", "home/ai_workflows"]
 
     def location(self, item):
         return reverse(item)

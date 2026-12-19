@@ -556,7 +556,9 @@ def test_postgres_migration_from_0018_preserves_synthetic_records_without_hooks(
         assert migrated_project.seo_title == ""
         assert migrated_project.seo_description == ""
 
-        seeded = SiteContent.objects.get(pk=SiteContent.SINGLETON_PK)
+        migrated_apps = executor.loader.project_state(migrate_to).apps
+        MigratedSiteContent = migrated_apps.get_model("home", "SiteContent")
+        seeded = MigratedSiteContent.objects.get(pk=SiteContent.SINGLETON_PK)
         assert seeded.home_about_heading == DEFAULT_HOME_ABOUT_HEADING
         assert seeded.home_contact_intro == DEFAULT_HOME_CONTACT_INTRO
         assert seeded.projects_intro == DEFAULT_PROJECTS_INTRO
