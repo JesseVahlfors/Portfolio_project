@@ -49,9 +49,9 @@
       </tbody>
     </table>
     <nav class="paginator" aria-label="Revision pages">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}
+      {% if page.has_previous %}<a href="{{ history_url }}?page={{ page.previous_page_number }}">Previous</a>{% endif %}
       Page {{ page.number }} of {{ page.paginator.num_pages }} ({{ page.paginator.count }} revisions)
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}
+      {% if page.has_next %}<a href="{{ history_url }}?page={{ page.next_page_number }}">Next</a>{% endif %}
     </nav>
   {% else %}
     <p>There are no retained revisions yet.</p>

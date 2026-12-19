@@ -458,7 +458,6 @@ def _edit(
     if upload is not None:
         _check_expected(_observed_revision(using), expected_revision)
         live = {block.pk: block for block in WorkflowBlock.objects.using(using)}
-        count, retained_keys = retained_history(using)
         # If another writer deleted the block between the reads, report a stale
         # submission before trying to validate a proposal against the new page.
         _check_expected(_observed_revision(using), expected_revision)
@@ -466,6 +465,8 @@ def _edit(
         placeholder = f"{WORKFLOW_IMAGE_PREFIX}{uuid4().hex}.png"
         predicted = snapshot(propose(live, placeholder).values())
         _check_content_limits(snapshot(live.values()), predicted)
+        count, retained_keys = retained_history(using)
+        _check_expected(_observed_revision(using), expected_revision)
         current_actor = _current_actor(actor, using, permissions)
         _check_history_limits(max(count, 1), retained_keys, predicted, actor=current_actor)
         staged = stage_workflow_image(upload, using=using, storage=storage)

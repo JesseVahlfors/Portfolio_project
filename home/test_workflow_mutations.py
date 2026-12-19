@@ -1492,3 +1492,77 @@ def test_workflow_migration_reversal_preserves_live_rows_and_reapply_rejects_the
         if block_id is not None:
             WorkflowBlock.objects.filter(pk=block_id).delete()
         restore_latest_schema()
+
+
+def test_invalid_replacement_does_not_scan_history_or_stage(
+    owner, storage, monkeypatch
+):
+    image = add_image(owner, storage)
+    before = database_state()
+    original_objects = storage.objects.copy()
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Invalid proposals must not scan history or stage uploads.")
+
+    monkeypatch.setattr(workflow, "retained_history", unexpected)
+    monkeypatch.setattr(workflow, "stage_workflow_image", unexpected)
+    with pytest.raises(ValidationError):
+        workflow.change_block(
+            owner,
+            expected_revision=1,
+            block_id=image.block_id,
+            fields={"image_alt": ""},
+            upload=upload(),
+            storage=storage,
+        )
+    assert database_state() == before
+    assert storage.objects == original_objects
+
+
+def test_upload_preflight_rechecks_revision_after_history_scan(
+    owner, storage, monkeypatch
+):
+    image = add_image(owner, storage)
+    original_objects = storage.objects.copy()
+    scan = workflow.retained_history
+    scanning = False
+
+    def scan_then_change(using):
+        nonlocal scanning
+        result = scan(using)
+        if not scanning:
+            scanning = True
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                _, changed = pool.submit(
+                    on_separate_connection,
+                    lambda: workflow.change_block(
+                        owner,
+                        expected_revision=1,
+                        block_id=image.block_id,
+                        fields={"image_alt": "Winner"},
+                    ),
+                ).result(timeout=10)
+            assert changed.revision == 2
+        return result
+
+    def unexpected_stage(*args, **kwargs):
+        pytest.fail("A stale upload must not be staged.")
+
+    monkeypatch.setattr(workflow, "retained_history", scan_then_change)
+    monkeypatch.setattr(workflow, "stage_workflow_image", unexpected_stage)
+    with pytest.raises(
+        workflow.WorkflowConflict, match="Expected Workflow revision 1, found 2"
+    ):
+        workflow.change_block(
+            owner,
+            expected_revision=1,
+            block_id=image.block_id,
+            fields={"image_alt": "Draft"},
+            upload=upload(),
+            storage=storage,
+        )
+    assert WorkflowBlock.objects.get().image_alt == "Winner"
+    assert WorkflowPageState.objects.get().current_revision_id == 2
+    assert WorkflowPageRevision.objects.count() == 3
+    assert storage.objects == original_objects
+    assert storage.deleted == []

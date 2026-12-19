@@ -82,6 +82,10 @@
         }
         output.innerHTML =
           data.html || '<p class="markdown-preview-empty">No content yet.</p>';
+        const label = document.getElementById(output.dataset.markdownPreviewLabel);
+        if (label) {
+          label.textContent = "Unsaved Markdown preview";
+        }
         status.textContent = "Preview updated (unsaved changes).";
       } catch (_err) {
         status.textContent = "Could not load preview. Please try again.";

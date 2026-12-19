@@ -14,6 +14,7 @@ from django.test import Client
 from django.urls import reverse
 from PIL import Image
 
+from . import workflow_admin
 from . import workflow_mutations as workflow
 from .models import (
     WorkflowBlock,
@@ -784,9 +785,11 @@ def test_rendered_preview_wiring_and_permission_boundaries(
             assert f'data-markdown-preview-url="{target}?mode={mode}"' in body
             assert 'data-markdown-preview-field="body_markdown"' in body
             assert 'data-markdown-max-bytes="102400"' in body
+            assert "Use Preview Markdown" in body
             readonly = sign_in(viewer).get(path)
             assert readonly.status_code == (403 if "?type=" in path else 200)
             assert b"data-markdown-preview-url" not in readonly.content
+            assert b"Use Preview Markdown" not in readonly.content
 
 
 def test_authenticated_publication_checkpoint_restore_and_undo(
@@ -963,3 +966,99 @@ def test_authenticated_publication_checkpoint_restore_and_undo(
         path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*.png")
     } == set(retained)
     assert b"Published methods" in public.get(public_url).content
+
+
+@pytest.mark.parametrize("revision,status", [(26, 400), (25, 409)])
+def test_rejected_checkpoint_paginates_through_canonical_history(
+    actors, revision, status
+):
+    owner, _ = actors
+    for number in range(26):
+        add_heading(owner, revision=number, heading_text=f"Heading {number}")
+    workflow.create_checkpoint(owner, expected_revision=26, name="Existing")
+    before = database_state()
+    client = sign_in(owner)
+    for page, direction, target in [(1, "Next", 2), (2, "Previous", 1)]:
+        response = client.post(
+            f"{url('checkpoint')}?page={page}",
+            {"expected_revision": revision, "name": "Existing"},
+        )
+        assert response.status_code == status
+        assert response.context["checkpoint_form"]["name"].value() == "Existing"
+        assert response.context["checkpoint_form"]["expected_revision"].value() == str(
+            revision
+        )
+        link = f"{url('page_history')}?page={target}"
+        assert f'<a href="{link}">{direction}</a>'.encode() in response.content
+        assert client.get(link).status_code == 200
+        assert database_state() == before
+
+
+def test_markdown_rejected_draft_and_deleted_block_preview(actors):
+    owner, editor = actors
+    block = workflow.add_block(
+        owner,
+        expected_revision=0,
+        block_type="markdown",
+        fields={"body_markdown": "**Saved text**"},
+    )
+    client = sign_in(editor)
+    path = url("change", block.block_id)
+    assert b"Saved Markdown preview" in client.get(path).content
+    draft = {
+        "expected_revision": 0,
+        "display_type": "markdown",
+        "position": 10,
+        "is_visible": "on",
+        "body_markdown": "**Draft text** <script>",
+    }
+    before = database_state()
+    rejected = client.post(path, draft)
+    assert rejected.status_code == 409
+    assert rejected.context["form"]["body_markdown"].value() == draft["body_markdown"]
+    assert rejected.context["form"]["expected_revision"].value() == "0"
+    assert b"Saved Markdown preview" in rejected.content
+    assert b"<strong>Saved text</strong>" in rejected.content
+    assert b"data-markdown-preview-url" in rejected.content
+    assert database_state() == before
+    workflow.delete_block(owner, expected_revision=1, block_id=block.block_id)
+    draft["expected_revision"] = 1
+    before = database_state()
+    rejected = client.post(path, draft)
+    assert rejected.status_code == 409
+    assert rejected.context["form"]["body_markdown"].value() == draft["body_markdown"]
+    assert rejected.context["form"]["expected_revision"].value() == "1"
+    assert b"data-markdown-preview-url" not in rejected.content
+    assert b"Use Preview Markdown" not in rejected.content
+    assert database_state() == before
+
+
+def test_current_image_fallback_when_url_unavailable(
+    actors, settings, tmp_path, monkeypatch, django_user_model
+):
+    owner, editor = actors
+    settings.MEDIA_ROOT = tmp_path
+    block = workflow.add_block(
+        owner, expected_revision=0, block_type="image", fields=IMAGE, upload=upload()
+    )
+    viewer = django_user_model.objects.create_user("image-viewer", is_staff=True)
+    grant(viewer, "view")
+    path = url("change", block.block_id)
+    for actor in (editor, viewer):
+        response = sign_in(actor).get(path)
+        assert response.status_code == 200
+        assert b'id="workflow-current-image"' in response.content
+        assert b'id="workflow-current-image-fallback"' in response.content
+
+    class UnavailableUrlStorage:
+        def url(self, key):
+            raise ValueError("private storage detail")
+
+    monkeypatch.setattr(workflow_admin, "workflow_image_storage", UnavailableUrlStorage)
+    for actor in (editor, viewer):
+        response = sign_in(actor).get(path)
+        assert response.status_code == 200
+        assert b'id="workflow-current-image"' not in response.content
+        assert b"The existing image preview is unavailable." in response.content
+        assert b"private storage detail" not in response.content
+        assert (b'name="upload"' in response.content) == (actor == editor)
