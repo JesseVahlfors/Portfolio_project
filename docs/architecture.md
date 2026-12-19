@@ -183,6 +183,12 @@ decoded for display. Recovery models have no default permissions or editable
 admin registrations. `create_checkpoint` adds a trimmed, case-sensitive,
 unique UTF-8 name to the current revision.
 
+See [Restricted Workflow editor](workflow-editor.md) for owner provisioning,
+credential handoff, effective grants and revocation. Model admin change,
+delete, history and password-change views check model permissions before
+looking up protected objects. The admin public-URL shortcut also checks model
+and object authority before redirecting.
+
 Admins use the numeric position to order blocks and the visibility checkbox
 to hide them. New blocks can append by leaving position blank. Saving applies
 the changes immediately. After a stale submission, open the latest form and

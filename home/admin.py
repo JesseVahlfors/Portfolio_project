@@ -2,17 +2,39 @@
 
 from django.contrib import admin
 from django.contrib.admin.widgets import AdminTextareaWidget
+from django.contrib.auth.admin import GroupAdmin, UserAdmin
+from django.contrib.auth.models import Group, User
+from django.core.exceptions import PermissionDenied
 
 from .admin_markdown import MarkdownPreviewAdminMixin
+from .admin_permissions import ModelPermissionAdminMixin
 from .models import Profile, Project, SiteContent, WorkflowBlock
 from .project_links import validate_project_link
 from .workflow_admin import WorkflowBlockAdmin
 
 admin.site.register(WorkflowBlock, WorkflowBlockAdmin)
 
+admin.site.unregister(User)
+admin.site.unregister(Group)
+
+
+@admin.register(User)
+class PermissionCheckedUserAdmin(ModelPermissionAdminMixin, UserAdmin):
+    def user_change_password(self, request, id, form_url=""):
+        if not self.has_change_permission(request):
+            raise PermissionDenied
+        return super().user_change_password(request, id, form_url)
+
+
+@admin.register(Group)
+class PermissionCheckedGroupAdmin(ModelPermissionAdminMixin, GroupAdmin):
+    pass
+
 
 @admin.register(Profile)
-class ProfileAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
+class ProfileAdmin(
+    MarkdownPreviewAdminMixin, ModelPermissionAdminMixin, admin.ModelAdmin
+):
     markdown_field_name = "bio"
     fieldsets = (
         (
@@ -60,7 +82,7 @@ class ProfileAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
 
 
 @admin.register(SiteContent)
-class SiteContentAdmin(admin.ModelAdmin):
+class SiteContentAdmin(ModelPermissionAdminMixin, admin.ModelAdmin):
     actions = None
     list_display = ("__str__", "home_about_heading", "projects_heading")
     fieldsets = (
@@ -123,7 +145,9 @@ class SiteContentAdmin(admin.ModelAdmin):
 
 
 @admin.register(Project)
-class ProjectAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
+class ProjectAdmin(
+    MarkdownPreviewAdminMixin, ModelPermissionAdminMixin, admin.ModelAdmin
+):
     markdown_field_name = "detail_description"
     list_display = ("title", "date_completed", "is_featured")
     list_editable = ("is_featured",)
