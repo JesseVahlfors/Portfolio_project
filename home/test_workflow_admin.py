@@ -1,4 +1,5 @@
 import re
+from io import BytesIO
 from uuid import uuid4
 
 import pytest
@@ -7,6 +8,7 @@ from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import PermissionDenied
 from django.core.files.storage import FileSystemStorage
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import OperationalError, connection
 from django.test import Client
 from django.urls import reverse
@@ -21,6 +23,7 @@ from .models import (
 )
 from .test_workflow_mutations import IMAGE, add_heading, database_state, upload
 from .workflow_images import WorkflowImageStorageError
+from .workflow_snapshots import snapshot
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -745,3 +748,218 @@ def test_owner_checkpoint_restore_and_undo_after_restoring_away_from_missing_ima
     assert b"Confirm undo" in blocked.content
     assert blocked.context["form"]["expected_revision"].value() == "3"
     assert database_state() == before
+
+
+def test_rendered_preview_wiring_and_permission_boundaries(
+    actors, django_user_model, settings, tmp_path
+):
+    owner, editor = actors
+    settings.MEDIA_ROOT = tmp_path
+    markdown = workflow.add_block(
+        owner,
+        expected_revision=0,
+        block_type="markdown",
+        fields={"body_markdown": "**Test**"},
+    )
+    paired = workflow.add_block(
+        owner,
+        expected_revision=1,
+        block_type="image",
+        fields=IMAGE | {"image_layout": "paired", "body_markdown": "Companion"},
+        upload=upload(),
+    )
+    viewer = django_user_model.objects.create_user("preview-viewer", is_staff=True)
+    grant(viewer, "view")
+    for kind, identifier, mode in (
+        ("markdown", markdown.block_id, "markdown"),
+        ("image", paired.block_id, "image_companion"),
+    ):
+        for path, target in (
+            (url("add") + f"?type={kind}", url("markdown_preview")),
+            (url("change", identifier), url("markdown_preview_object", identifier)),
+        ):
+            response = sign_in(editor).get(path)
+            assert response.status_code == 200
+            body = response.content.decode()
+            assert f'data-markdown-preview-url="{target}?mode={mode}"' in body
+            assert 'data-markdown-preview-field="body_markdown"' in body
+            assert 'data-markdown-max-bytes="102400"' in body
+            readonly = sign_in(viewer).get(path)
+            assert readonly.status_code == (403 if "?type=" in path else 200)
+            assert b"data-markdown-preview-url" not in readonly.content
+
+
+def test_authenticated_publication_checkpoint_restore_and_undo(
+    actors, settings, tmp_path
+):
+    owner, editor = actors
+    settings.MEDIA_ROOT = tmp_path
+    owner_client = sign_in(owner, csrf=True)
+    editor_client = sign_in(editor, csrf=True)
+    public = Client()
+    public_url = reverse("home/ai_workflows")
+    for client in (owner_client, editor_client):
+        assert client.get(url("changelist")).status_code == 200
+
+    def post(client, path, fields, status=302):
+        token = client.cookies["csrftoken"].value
+        response = client.post(path, {**fields, "csrfmiddlewaretoken": token})
+        assert response.status_code == status
+        return response
+
+    def image_upload(color):
+        with BytesIO() as data, Image.new("RGB", (20, 10), color) as image:
+            image.save(data, format="PNG")
+            return SimpleUploadedFile("diagram.png", data.getvalue(), "image/png")
+
+    def image_form(revision, position, alt, **extra):
+        return {
+            **IMAGE,
+            "expected_revision": revision,
+            "position": position,
+            "image_alt": alt,
+            "is_visible": "on",
+            **extra,
+        }
+
+    def current(number, actor, action):
+        state = WorkflowPageState.objects.get()
+        revision = state.current_revision
+        assert revision.number == number
+        assert revision.actor_id == actor.pk
+        assert revision.actor_username == actor.username
+        assert revision.action == action
+        assert revision.payload == snapshot(WorkflowBlock.objects.all()).payload
+        assert revision.digest == snapshot(WorkflowBlock.objects.all()).digest
+        assert state.content_updated_at == revision.created_at
+        return revision
+
+    post(
+        owner_client, url("add") + "?type=heading", heading_form(0, "Original heading")
+    )
+    first = current(1, owner, "add")
+    post(
+        owner_client,
+        url("add") + "?type=image",
+        image_form(1, 20, "Original diagram", upload=image_upload("red")),
+    )
+    checkpoint_revision = current(2, owner, "add")
+    original_rows = list(WorkflowBlock.objects.values())
+    original = WorkflowBlock.objects.get(block_type="image")
+    original_key = original.image_key
+    original_bytes = (tmp_path / original_key).read_bytes()
+    post(
+        owner_client,
+        url("checkpoint"),
+        {"expected_revision": 2, "name": "Before editorial session"},
+    )
+    checkpoint = WorkflowCheckpoint.objects.get()
+    assert (checkpoint.revision_id, checkpoint.actor_id, checkpoint.actor_username) == (
+        2,
+        owner.pk,
+        owner.username,
+    )
+    assert current(2, owner, "add").created_at == checkpoint_revision.created_at
+    assert checkpoint.created_at >= checkpoint_revision.created_at >= first.created_at
+
+    stale_path = url("change", original.pk)
+    assert (
+        editor_client.get(stale_path).context["form"]["expected_revision"].value() == 2
+    )
+    post(
+        editor_client,
+        url("add") + "?type=markdown",
+        {
+            "expected_revision": 2,
+            "position": 15,
+            "is_visible": "on",
+            "body_markdown": "**Published methods**",
+        },
+    )
+    current(3, editor, "add")
+    before_stale = database_state()
+    response = post(
+        editor_client,
+        stale_path,
+        image_form(2, 20, "Stale edit", upload=image_upload("yellow")),
+        status=409,
+    )
+    assert b"Stale edit" in response.content
+    assert database_state() == before_stale
+    assert list(tmp_path.rglob("*.png")) == [tmp_path / original_key]
+
+    post(
+        editor_client,
+        stale_path,
+        image_form(3, 5, "Replacement diagram", upload=image_upload("blue")),
+    )
+    current(4, editor, "change")
+    original.refresh_from_db()
+    replacement_key = original.image_key
+    assert replacement_key != original_key
+    assert original.created_at == next(
+        row["created_at"] for row in original_rows if row["id"] == original.pk
+    )
+    post(
+        editor_client,
+        url("add") + "?type=image",
+        image_form(4, 30, "Second diagram", upload=image_upload("green")),
+    )
+    current(5, editor, "add")
+    second = WorkflowBlock.objects.get(image_alt="Second diagram")
+    post(
+        editor_client,
+        url("change", second.pk),
+        image_form(5, 1, "Second diagram", is_visible=""),
+    )
+    edited = current(6, editor, "change")
+    edited_rows = list(WorkflowBlock.objects.values())
+    retained = {
+        key: (tmp_path / key).read_bytes()
+        for key in (original_key, replacement_key, second.image_key)
+    }
+    assert retained[original_key] == original_bytes
+    assert len(set(retained.values())) == 3
+    assert editor_client.get(url("page_history")).status_code == 403
+    assert editor_client.get(url("restore", 2)).status_code == 403
+    assert editor_client.get(url("undo", 6)).status_code == 403
+    editor_client.logout()
+    html = public.get(public_url).content
+    assert b"Published methods" in html and b"Replacement diagram" in html
+    assert b"Second diagram" not in html and original_key.encode() not in html
+    assert [
+        block.pk for block in public.get(public_url).context["workflow_blocks"]
+    ] == [
+        original.pk,
+        WorkflowBlock.objects.get(block_type="heading").pk,
+        WorkflowBlock.objects.get(block_type="markdown").pk,
+    ]
+
+    assert (
+        owner_client.get(url("restore", 2)).context["form"]["expected_revision"].value()
+        == 6
+    )
+    post(owner_client, url("restore", 2), {"expected_revision": 6})
+    restored = current(7, owner, "restore")
+    assert restored.payload == checkpoint_revision.payload
+    assert list(WorkflowBlock.objects.values()) == original_rows
+    assert b"Original diagram" in public.get(public_url).content
+    assert b"Published methods" not in public.get(public_url).content
+    assert (
+        owner_client.get(url("undo", 7)).context["form"]["expected_revision"].value()
+        == 7
+    )
+    response = post(owner_client, url("undo", 7), {"expected_revision": 7})
+    assert response.url == url("page_history")
+    undone = current(8, owner, "restore")
+    assert undone.payload == edited.payload
+    assert list(WorkflowBlock.objects.values()) == edited_rows
+    assert [
+        revision.number for revision in WorkflowPageRevision.objects.order_by("number")
+    ] == list(range(9))
+    assert undone.created_at >= restored.created_at >= edited.created_at
+    assert all((tmp_path / key).read_bytes() == data for key, data in retained.items())
+    assert {
+        path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*.png")
+    } == set(retained)
+    assert b"Published methods" in public.get(public_url).content

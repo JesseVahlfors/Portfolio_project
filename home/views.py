@@ -55,6 +55,7 @@ class WorkflowsView(PublicContentMixin, TemplateView):
         site_content = context["site_content"]
         blocks = list(WorkflowBlock.objects.filter(is_visible=True))
         sections = []
+        image_storage = None
         for block in blocks:
             if block.block_type == WorkflowBlock.Type.HEADING:
                 sections.append(block)
@@ -69,7 +70,15 @@ class WorkflowsView(PublicContentMixin, TemplateView):
                 except ValidationError:
                     block.image_url = None
                 else:
-                    block.image_url = workflow_image_storage().url(block.image_key)
+                    try:
+                        if image_storage is None:
+                            image_storage = workflow_image_storage()
+                        block.image_url = image_storage.url(block.image_key)
+                    except Exception as error:
+                        logger.warning(
+                            "Workflow image URL unavailable (%s)", type(error).__name__
+                        )
+                        block.image_url = None
                 if block.image_layout == WorkflowBlock.ImageLayout.PAIRED:
                     block.rendered_body = render_workflow_markdown(
                         block.body_markdown, mode=WorkflowMarkdownMode.IMAGE_COMPANION

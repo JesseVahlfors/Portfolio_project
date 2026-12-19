@@ -284,3 +284,21 @@ writes and independently verify each exact key against live and historical
 references before any separately approved cleanup. A report can become stale
 or include an in-flight upload. Known public media URLs can persist after a
 block is hidden or deleted from the page.
+
+The public Workflow view reads only visible live blocks and the current content
+update timestamp. It renders user Markdown through the scoped safe renderer
+and creates image URLs locally after validating their keys. URL generation
+failure renders the figure fallback and logs only the exception type. Public
+requests do not probe storage, traverse history or change database state.
+The page's SEO fields are owner-managed in SiteContent. Migration 0024 adds
+optional, blank-default title and description columns without rewriting
+existing editorial data. Apply migrations before starting the new code.
+Code-only rollback to a compatible earlier release can retain those columns
+and the 0023 history tables. Reversing 0024 discards Workflow SEO values, and
+reversing 0023 discards recovery history. While older code is active, pause
+Workflow writes and deactivate retired actors instead of deleting them.
+
+See the [authoring, recovery and audit guide](workflow-editor.md) for publication,
+capacity escalation, owner recovery, media limitations and account retirement.
+The [release checklist](../deployment_checklist.md) records the separately
+owner-authorized release gates.

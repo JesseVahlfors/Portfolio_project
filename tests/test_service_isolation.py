@@ -362,3 +362,51 @@ def test_development_settings_with_debug_true_run_checks_and_mount_dev_urls(tmp_
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_production_workflow_storage_alias_stages_and_compensates_offline():
+    result = run_child(
+        "-c",
+        textwrap.dedent(r"""
+            from io import BytesIO
+            from uuid import UUID
+            from unittest.mock import patch
+
+            import django
+            from botocore.stub import ANY, Stubber
+            from django.core.files.uploadedfile import SimpleUploadedFile
+            from PIL import Image
+
+            forbidden = AssertionError("Unexpected external access")
+            with (
+                patch("environ.Env.read_env", return_value=None),
+                patch("socket.getaddrinfo", side_effect=forbidden),
+                patch("socket.socket.connect", side_effect=forbidden),
+                patch("socket.socket.connect_ex", side_effect=forbidden),
+                patch("psycopg2.connect", side_effect=forbidden),
+                patch("django.db.backends.base.base.BaseDatabaseWrapper.ensure_connection", side_effect=forbidden),
+            ):
+                django.setup()
+                from django.core.files.storage import storages
+                from home.workflow_images import stage_workflow_image
+
+                storage = storages["workflow_images"]
+                identifier = UUID(int=1)
+                key = f"workflow_images/uploads/{identifier.hex}.png"
+                params = {"Bucket": storage.bucket_name, "Key": f"media/{key}"}
+                with BytesIO() as data, Image.new("RGB", (20, 10), "green") as image:
+                    image.save(data, format="PNG")
+                    upload = SimpleUploadedFile("diagram.png", data.getvalue(), "image/png")
+                with Stubber(storage.connection.meta.client) as stub:
+                    stub.add_client_error("head_object", service_error_code="404", http_status_code=404, expected_params=params)
+                    stub.add_response("put_object", {}, {**params, "Body": ANY, "ContentType": "image/png"})
+                    stub.add_response("delete_object", {}, params)
+                    with patch("home.workflow_images.uuid4", return_value=identifier):
+                        staged = stage_workflow_image(upload, storage=None)
+                    assert staged.key == key
+                    assert staged.discard_after_failure()
+                    stub.assert_no_pending_responses()
+            """),
+        AWS_EC2_METADATA_DISABLED="true",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
