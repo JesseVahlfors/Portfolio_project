@@ -445,6 +445,7 @@ def test_atomic_requests_http_upload_commit_and_compensation(
     original_save = FileSystemStorage.save
     original_delete = FileSystemStorage.delete
     stages = []
+    audit_observations = []
 
     def preview(*args, **kwargs):
         assert connection.in_atomic_block and not connection.get_autocommit()
@@ -461,8 +462,13 @@ def test_atomic_requests_http_upload_commit_and_compensation(
         return original_delete(storage, key)
 
     def fail_log(*args, **kwargs):
-        assert connection.get_autocommit() and not connection.in_atomic_block
-        assert WorkflowPageRevision.objects.get(number=1).actor == editor
+        audit_observations.append(
+            (
+                connection.get_autocommit(),
+                connection.in_atomic_block,
+                WorkflowPageRevision.objects.get(number=1).actor_id,
+            )
+        )
         raise OperationalError("private audit failure")
 
     monkeypatch.setattr(model_admin, "render_preview", preview)
@@ -481,6 +487,7 @@ def test_atomic_requests_http_upload_commit_and_compensation(
     response = client.post(
         path, {**IMAGE, "expected_revision": 0, "upload": upload()}, follow=True
     )
+    assert audit_observations == [(True, False, editor.pk)]
     assert (
         response.status_code == 200
         and b"admin activity log could not be updated" in response.content
