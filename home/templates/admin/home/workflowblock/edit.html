@@ -4,7 +4,7 @@
 {% block extrahead %}
   {{ block.super }}
   {{ media }}
-  {% if block_type == "image" and writable %}
+  {% if block_type == "image" %}
     <script defer src="{% static 'home/js/workflow_image_preview.js' %}"></script>
   {% endif %}
 {% endblock %}
@@ -20,9 +20,8 @@
     <h3>Current image</h3>
     {% if image_url %}
       <img src="{{ image_url }}" alt="{{ workflow_block.image_alt }}" width="320" id="workflow-current-image">
-    {% else %}
-      <p>The existing image preview is unavailable. You can still update the block or replace the image.</p>
     {% endif %}
+    <p id="workflow-current-image-fallback" {% if image_url %}hidden{% endif %}>The existing image preview is unavailable.{% if writable %} You can still update the block or replace the image.{% endif %}</p>
   {% endif %}
   {% if reload_url %}
     <p><a href="{{ reload_url }}" target="_blank" rel="noopener">Open the latest version in a new tab</a> to review what is saved. This form keeps your submitted text.</p>
@@ -55,11 +54,14 @@
       {% endfor %}
     </fieldset>
     {% if 'body_markdown' in form.fields %}
-      <div class="markdown-preview-panel markdown-content" data-markdown-preview-output="body_markdown" aria-label="Rendered Markdown preview">
-        {% if preview %}{{ preview }}
-        {% elif writable %}<p class="markdown-preview-empty">Use Preview Markdown to inspect your text before saving.</p>
-        {% endif %}
-      </div>
+      {% if workflow_block or preview_available %}
+        <p id="workflow-markdown-preview-label">{% if workflow_block %}Saved Markdown preview{% else %}Markdown preview{% endif %}</p>
+        <div class="markdown-preview-panel markdown-content" data-markdown-preview-output="body_markdown" data-markdown-preview-label="workflow-markdown-preview-label" aria-labelledby="workflow-markdown-preview-label">
+          {% if preview %}{{ preview }}
+          {% else %}<p class="markdown-preview-empty">No content yet.</p>{% endif %}
+        </div>
+        {% if preview_available %}<p>Use Preview Markdown to inspect your text before saving.</p>{% endif %}
+      {% endif %}
     {% endif %}
     <div class="submit-row">
       {% if writable %}

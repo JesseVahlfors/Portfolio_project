@@ -435,7 +435,8 @@ class WorkflowBlockAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
         if adding:
             reload_url += f"?type={block_type}"
         mode = PREVIEW_MODES.get(block_type)
-        if mode and may_edit and (adding or obj is not None):
+        preview_available = bool(mode and may_edit and (adding or obj is not None))
+        if preview_available:
             self.configure_preview(form.fields["body_markdown"], obj, mode=mode)
         status = 200
         if writing:
@@ -530,6 +531,7 @@ class WorkflowBlockAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
             writable=may_edit,
             image_url=image_url,
             preview=saved_preview,
+            preview_available=preview_available,
             media=self.media,
             reload_url=reload_url if status in {409, 503} else None,
             delete_url=self._url("delete", obj.pk)

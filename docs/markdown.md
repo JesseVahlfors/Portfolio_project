@@ -63,7 +63,7 @@ PyPI and Profile URL fields, whose validation is unchanged.
 ## Django admin preview
 
 `ProfileAdmin` and `ProjectAdmin` share `MarkdownPreviewAdminMixin` in
-[`home/admin.py`](../home/admin.py):
+[`home/admin_markdown.py`](../home/admin_markdown.py):
 
 - **Server-side parity**: Preview posts to an admin-scoped endpoint backed by
   `home.markdown.render_markdown()` (no client-side Markdown parser).
