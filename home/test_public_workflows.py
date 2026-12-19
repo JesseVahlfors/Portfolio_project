@@ -266,3 +266,24 @@ def test_additive_seo_migration_preserves_existing_rows():
         assert after == before
     finally:
         MigrationExecutor(connection).migrate(latest)
+
+
+@pytest.mark.django_db
+def test_public_image_url_failure_preserves_page_and_redacts_error(client, caplog):
+    WorkflowBlock.objects.create(
+        block_type="image",
+        position=10,
+        image_layout="standard",
+        image_key="workflow_images/uploads/failing.png",
+        image_alt="Diagram",
+    )
+    storage = Mock(spec_set=["url"])
+    storage.url.side_effect = RuntimeError("synthetic-secret-error")
+    with patch("home.views.workflow_image_storage", return_value=storage):
+        response = client.get(URL)
+    assert response.status_code == 200
+    assert b"Image unavailable." in response.content
+    assert b"synthetic-secret-error" not in response.content
+    assert "synthetic-secret-error" not in caplog.text
+    assert "RuntimeError" in caplog.text
+    storage.url.assert_called_once_with("workflow_images/uploads/failing.png")

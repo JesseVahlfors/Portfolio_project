@@ -15,7 +15,7 @@ class ModelPermissionAdminMixin:
             if request.method == "POST":
                 allowed = (
                     self.has_add_permission(request)
-                    if "_saveasnew" in request.POST
+                    if self.save_as and "_saveasnew" in request.POST
                     else self.has_change_permission(request)
                 )
             else:
@@ -38,7 +38,13 @@ class ModelPermissionAdminMixin:
 def permitted_shortcut(request, content_type_id, object_id):
     """Protect the admin's object-to-public-URL redirect from ID probing."""
     try:
-        content_type = ContentType.objects.filter(pk=content_type_id).first()
+        identifier = int(content_type_id)
+        # ContentType uses a signed 32-bit AutoField in the database.
+        content_type = (
+            ContentType.objects.filter(pk=identifier).first()
+            if 1 <= identifier <= 2**31 - 1
+            else None
+        )
     except (ValueError, OverflowError):
         content_type = None
     model = content_type.model_class() if content_type else None

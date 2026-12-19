@@ -677,3 +677,38 @@ def test_atomic_requests_owner_recovery_and_delete(
         )
     ) == {owner.pk}
     assert (tmp_path / block.image_key).is_file()
+
+
+@pytest.mark.parametrize(
+    "content_type_id", ["invalid", "2147483648", "99999999999999999999"]
+)
+def test_invalid_shortcut_content_type(editor_account, content_type_id):
+    owner, editor, _ = editor_account
+    path = reverse("admin:view_on_site", args=[content_type_id, 1])
+    assert sign_in(editor).get(path).status_code == 403
+    assert sign_in(owner).get(path).status_code == 404
+
+
+def test_save_as_new_disabled_denies_add_only_staff_before_lookup(
+    django_user_model, monkeypatch
+):
+    user = django_user_model.objects.create_user("project-add-only", is_staff=True)
+    user.user_permissions.add(Permission.objects.get(codename="add_project"))
+    project = Project.objects.create(
+        title="Synthetic project", date_completed=date(2025, 1, 1)
+    )
+    model_admin = admin.site.get_model_admin(Project)
+    assert not model_admin.save_as
+
+    def forbidden_lookup(*args, **kwargs):
+        pytest.fail("Add-only staff reached Project object lookup")
+
+    monkeypatch.setattr(model_admin, "get_object", forbidden_lookup)
+    client = sign_in(user)
+    for identifier in (project.pk, project.pk + 1000):
+        assert (
+            client.post(
+                admin_url(Project, "change", identifier), {"_saveasnew": "1"}
+            ).status_code
+            == 403
+        )

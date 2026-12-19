@@ -135,7 +135,8 @@ to auto-deploy.
   response requires a correctly configured same-region control and a rerun.
   Complete the T07 gate only when this invocation exits successfully and
   reports `Verified Workflow` with its isolated run prefix. A Profile-only
-  success or a combined run that exits with a Workflow error leaves T07 open,
+  success or a combined run that exits with a Workflow error leaves the
+  Workflow release gate incomplete,
   even if it already reported successful isolation and Profile checks.
   Record non-secret results in the private release record.
 - **Manual release and live smoke checks:**
@@ -194,3 +195,57 @@ to auto-deploy.
     and `Project.seo_description`, permanently discarding any values stored in
     those new editorial fields. See [docs/markdown.md](docs/markdown.md) and
     [docs/architecture.md](docs/architecture.md).
+
+## M3 release and rollback gates
+
+M3-T07 prepares the software and verification procedure for review. The owner
+must separately authorize and record each operational gate in the private
+release record before reliance or release.
+
+- Verify the reviewed master SHA, all required checks and independent review.
+  Reconcile the milestone exit criteria and retrospective. Evaluate Neon and
+  CodeRabbit against actual reviewed heads, valid unique findings, missed
+  defects, review cost and latency. Keep the remaining review configuration
+  unchanged. Triage findings #91–#95 and #98 separately.
+- M3-T02 and #56 are resolved by [PR #84](https://github.com/JesseVahlfors/Portfolio_project/pull/84).
+  The M3-T03 verifier extension was integrated by [PR #86](https://github.com/JesseVahlfors/Portfolio_project/pull/86).
+  Confirm their reviewed evidence before relying on the combined verifier.
+  The combined isolated B2 command in the checklist must exit 0 and report
+  `Verified Workflow`, with native credential scope isolation and the expected
+  workflow prefix. Inspect positive and missing-key HEAD/read outcomes,
+  authorization denial, timeout and unexpected failure handling before relying
+  on restore. Offline stub and disposable local tests cover these error paths;
+  the live isolated run is a separate owner-operated gate. Treat storage
+  errors or permission denial as failures, never as evidence of absence.
+- Separately authorize verification of the production B2 key scope and confirm
+  the exact media bucket, required prefix access, read/upload/HEAD capabilities
+  and absence of unauthorized privilege expansion. Keep credentials private.
+  Record evidence of scope without logging secret values.
+- Freeze and drain editorial writers, take fresh database and media backups,
+  including retained historical keys, and verify a local restore of matching
+  database and media. Confirm migration 0023's empty-table precondition and
+  apply migrations before starting the new code. Migration 0024 adds two
+  optional SEO columns with empty defaults to SiteContent; existing rows
+  remain valid. Record the migration and rollback decision before release.
+- Confirm owner-approved initial public content or an explicitly approved empty
+  page. Review diagrams, alt text, SEO, public links and public contact details.
+  Real editor provisioning or credential handoff is a separate owner decision.
+- Keep auto-deploy disabled. Obtain explicit owner authorization for the manual
+  release and subsequent production smoke checks. Include AI Workflows desktop
+  and mobile navigation, rendered content and images, metadata, sitemap,
+  existing portfolio pages, demos, contact, and admin login and access controls.
+- For rollback, pause writers and prefer a compatible code-only release while
+  retaining the additive columns, history and media. Deactivate retired actor
+  accounts while using code without history-aware deletion. Destructive schema
+  reversal requires separate authorization and a reviewed recovery plan:
+  reversing 0024 loses Workflow SEO values; reversing 0023 loses checkpoints,
+  revisions and the state pointer and prevents reapplying 0023 while live blocks
+  remain. Do not remove historical media or rely on schema reversal as content
+  recovery. Restore a consistent database/media backup if required and retain
+  the active least-privilege storage credentials.
+
+Live isolated B2 verification, production key scope, backup and restore
+readiness, initial content approval, provisioning, manual deployment and
+post-deploy checks are outstanding until separately recorded by the owner.
+Final visual design and the optional isolated agent experiment are separate
+from software acceptance. See the [editor guide](docs/workflow-editor.md).
