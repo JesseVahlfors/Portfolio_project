@@ -1,0 +1,26 @@
+<details{% if capacity_open %} open{% endif %}>
+  <summary>Workflow capacity</summary>
+  <h3>Page and owner limits</h3>
+  <ul>
+    {% for label, used, limit, warning in limits %}
+      <li{% if warning %} class="warning"{% endif %}>
+        {{ label|capfirst }} {{ used }} of {{ limit }}.
+        {% if used >= limit %}<strong>Limit reached.</strong>
+        {% elif warning %}<strong>At least 80% used.</strong>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  <h3>Shared restricted-editor ceilings</h3>
+  <ul>
+    {% for label, used, limit, warning in reservations %}
+      <li{% if warning %} class="warning"{% endif %}>
+        {{ label|capfirst }} {{ used }} of {{ limit }}.
+        {% if used >= limit %}<strong>Limit reached.</strong>
+        {% elif warning %}<strong>At least 80% used.</strong>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+  <p>The editor ceilings are shared across the Workflow page. At the editor revision ceiling, saves that would add a revision are blocked. At the editor image key ceiling, edits can keep the existing image references. The owner can use the remaining capacity up to the owner limits shown above.</p>
+  <p>At the owner revision limit, ordinary changes that would create a revision are blocked. Restore and undo can still append revisions if the target meets content and retained image limits. Named checkpoints have their own limit.</p>
+  <p>History is retained. The admin has no history pruning or media recovery controls.</p>
+</details>

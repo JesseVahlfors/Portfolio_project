@@ -1,0 +1,30 @@
+{% extends "admin/home/workflowblock/base.html" %}
+
+{% block workflow_content %}
+  <ul class="object-tools"><li><a href="{{ restore_url }}">Review restore</a></li></ul>
+  <p><a href="{{ history_url }}">Workflow revision history</a></p>
+  <p>{{ revision.get_action_display }} · {{ revision.created_at }} · {{ revision.actor_username|default:"System" }}</p>
+  <p>{{ revision.summary }}</p>
+  <p>{{ revision.block_count }} blocks, {{ revision.image_count }} images, {{ revision.markdown_bytes }} Markdown bytes and {{ revision.payload_bytes }} payload bytes.</p>
+  {% if image_keys %}
+    <details>
+      <summary>Referenced image keys</summary>
+      <ul>{% for key in image_keys %}<li><code>{{ key }}</code></li>{% endfor %}</ul>
+    </details>
+  {% endif %}
+  {% for block in blocks %}
+    <section class="module">
+      <h2>{{ block.get_block_type_display }} · Position {{ block.position }} · {{ block.is_visible|yesno:"Visible,Hidden" }}</h2>
+      {% if block.heading_text %}<p>{{ block.heading_text }} (H{{ block.heading_level }})</p>{% endif %}
+      {% if block.anchor %}<p>Heading anchor <code>{{ block.anchor }}</code></p>{% endif %}
+      {% if block.image_key %}
+        <p>{{ block.get_image_layout_display }} · {{ block.image_alt }}</p>
+        {% if block.image_caption %}<p>{{ block.image_caption }}</p>{% endif %}
+        <p><code>{{ block.image_key }}</code></p>
+      {% endif %}
+      {% if block.body_markdown %}<pre>{{ block.body_markdown }}</pre>{% endif %}
+    </section>
+  {% empty %}
+    <p>This snapshot contains no blocks.</p>
+  {% endfor %}
+{% endblock %}

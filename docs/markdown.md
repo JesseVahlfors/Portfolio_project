@@ -141,16 +141,16 @@ Heading text, image alt text, and captions are plain text. Escape them at
 the presentation boundary. Image references are relative storage keys under
 `workflow_images/uploads/` with a single safe filename. Only the image service
 supplies those keys. Model validation checks the reference syntax without
-accessing storage. Use validated instance writes for block content. Django bulk
-operations bypass Python validators, with database checks covering position
-and field combinations.
+accessing storage. Use the Workflow admin or `home.workflow_mutations` to
+change block content and record its revision.
 
 Use the `markdown` mode for ordinary Workflow Markdown and `image_companion`
 for a paired image's companion. Both share the 100 KiB UTF-8 limit, reject
 parsed image tokens, and escape raw HTML. Ordinary blocks allow H4 through H6
 and companions allow no headings. Code literals are supported in both modes.
 `preview_workflow_markdown` raises the model's Markdown validation errors
-for an invalid value. A future preview endpoint maps those errors to HTTP 400.
+for an invalid value. Django admin's scoped, permission-checked preview sends
+those errors as HTTP 400.
 `render_workflow_markdown` displays a generic fallback for an invalid stored
 value. Profile and Project call the existing `render_markdown` entry point.
 

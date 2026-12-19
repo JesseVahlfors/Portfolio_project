@@ -1,0 +1,59 @@
+{% extends "admin/home/workflowblock/base.html" %}
+
+{% block workflow_content %}
+  {% if undo_url %}<p><a href="{{ undo_url }}">Undo last restore</a></p>{% endif %}
+  <p>Retained snapshots use {{ totals.payload_bytes }} payload bytes, including {{ totals.markdown_bytes }} bytes of Markdown.</p>
+  {% include "admin/home/workflowblock/capacity.html" with capacity_open=True %}
+  <section class="module" aria-labelledby="checkpoint-title">
+    <h2 id="checkpoint-title">Name the current revision</h2>
+    <form method="post" action="{{ checkpoint_url }}">
+      {% csrf_token %}
+      {{ checkpoint_form.expected_revision }}
+      {{ checkpoint_form.expected_revision.errors }}
+      {{ checkpoint_form.non_field_errors }}
+      {{ checkpoint_form.name.errors }}
+      {% if checkpoint_form.errors %}
+        <p><a href="{{ history_url }}" target="_blank" rel="noopener">Open the latest Workflow history in a new tab</a>.</p>
+      {% endif %}
+      <p>{{ checkpoint_form.name.label_tag }} {{ checkpoint_form.name }}
+        <button type="submit">Save checkpoint</button>
+      </p>
+    </form>
+    <p>A checkpoint labels the current snapshot without changing the page or its content timestamp.</p>
+  </section>
+  {% if page.object_list %}
+    <table>
+      <caption>Retained revisions</caption>
+      <thead>
+        <tr><th scope="col">Revision</th><th scope="col">Saved</th><th scope="col">Actor</th>
+          <th scope="col">Action</th><th scope="col">Summary</th><th scope="col">Blocks</th>
+          <th scope="col">Images</th><th scope="col">Markdown bytes</th>
+          <th scope="col">Payload bytes</th><th scope="col">Checkpoints</th></tr>
+      </thead>
+      <tbody>
+      {% for revision in page %}
+        <tr>
+          <th scope="row"><a href="{% url 'admin:home_workflowblock_revision' revision.number %}">{{ revision.number }}</a>
+            {% if revision.number == latest.number %}(current){% endif %}</th>
+          <td>{{ revision.created_at }}</td>
+          <td>{{ revision.actor_username|default:"System" }}</td>
+          <td>{{ revision.get_action_display }}</td>
+          <td>{{ revision.summary }}</td>
+          <td>{{ revision.block_count }}</td><td>{{ revision.image_count }}</td>
+          <td>{{ revision.markdown_bytes }}</td><td>{{ revision.payload_bytes }}</td>
+          <td>{% for checkpoint in revision.checkpoints.all %}
+                <div>{{ checkpoint.name }} ({{ checkpoint.actor_username }}, {{ checkpoint.created_at }})</div>
+              {% empty %}—{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <nav class="paginator" aria-label="Revision pages">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}
+      Page {{ page.number }} of {{ page.paginator.num_pages }} ({{ page.paginator.count }} revisions)
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}
+    </nav>
+  {% else %}
+    <p>There are no retained revisions yet.</p>
+  {% endif %}
+{% endblock %}
