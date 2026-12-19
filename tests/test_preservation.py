@@ -106,6 +106,7 @@ class ProjectRouteTests(TestCase):
             {
                 "https://testserver/",
                 "https://testserver/projects/",
+                "https://testserver/ai-workflows/",
                 "https://testserver/projects/JSON-Parser/",
                 "https://testserver/projects/jv-compression-tool/",
             },

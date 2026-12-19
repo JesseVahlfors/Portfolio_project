@@ -45,6 +45,8 @@ DEFAULT_SEO_DESCRIPTION = (
 )
 DEFAULT_HOME_SEO_TITLE = "Home"
 DEFAULT_PROJECTS_SEO_TITLE = "Projects"
+DEFAULT_WORKFLOWS_SEO_TITLE = "AI Workflows"
+DEFAULT_WORKFLOWS_SEO_DESCRIPTION = "AI workflows presented in this portfolio."
 SEO_TITLE_LIMIT = 120
 SEO_DESCRIPTION_LIMIT = 160
 
@@ -300,6 +302,8 @@ class SiteContent(models.Model):
         "home_seo_description",
         "projects_seo_title",
         "projects_seo_description",
+        "workflows_seo_title",
+        "workflows_seo_description",
     )
 
     id = models.PositiveSmallIntegerField(
@@ -424,6 +428,21 @@ class SiteContent(models.Model):
         ),
     )
 
+    workflows_seo_title = models.CharField(
+        max_length=SEO_TITLE_LIMIT,
+        blank=True,
+        default="",
+        verbose_name="AI Workflows SEO title",
+        help_text="Optional full plain-text page title (max 120 characters).",
+    )
+    workflows_seo_description = models.CharField(
+        max_length=SEO_DESCRIPTION_LIMIT,
+        blank=True,
+        default="",
+        verbose_name="AI Workflows SEO description",
+        help_text="Optional plain-text meta description (max 160 characters).",
+    )
+
     class Meta:
         verbose_name = "Site content"
         verbose_name_plural = "Site content"
@@ -475,6 +494,20 @@ class SiteContent(models.Model):
         return (
             _seo_override(self.projects_seo_description, SEO_DESCRIPTION_LIMIT)
             or self.effective_default_seo_description
+        )
+
+    @property
+    def effective_workflows_seo_title(self) -> str:
+        return (
+            _seo_override(self.workflows_seo_title, SEO_TITLE_LIMIT)
+            or DEFAULT_WORKFLOWS_SEO_TITLE
+        )
+
+    @property
+    def effective_workflows_seo_description(self) -> str:
+        return (
+            _seo_override(self.workflows_seo_description, SEO_DESCRIPTION_LIMIT)
+            or DEFAULT_WORKFLOWS_SEO_DESCRIPTION
         )
 
     def clean_fields(self, exclude=None):

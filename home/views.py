@@ -2,6 +2,7 @@ import logging
 
 import requests
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -9,9 +10,14 @@ from django.views.decorators.http import require_POST, require_safe
 from django.views.generic import DetailView, ListView, TemplateView
 
 from .forms import ContactForm
-from .markdown import render_markdown_plain_text
-from .models import SEO_DESCRIPTION_LIMIT, Project
+from .markdown import (
+    WorkflowMarkdownMode,
+    render_markdown_plain_text,
+    render_workflow_markdown,
+)
+from .models import SEO_DESCRIPTION_LIMIT, Project, WorkflowBlock, WorkflowPageState
 from .public_context import PublicContentMixin
+from .workflow_images import workflow_image_storage
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +44,45 @@ class MainView(PublicContentMixin, TemplateView):
         context["is_main_page"] = True
         context["form"] = ContactForm()
         context["RECAPTCHA_PUBLIC_KEY"] = settings.RECAPTCHA_PUBLIC_KEY
+        return context
+
+
+class WorkflowsView(PublicContentMixin, TemplateView):
+    template_name = "home/ai_workflows.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        site_content = context["site_content"]
+        blocks = list(WorkflowBlock.objects.filter(is_visible=True))
+        sections = []
+        for block in blocks:
+            if block.block_type == WorkflowBlock.Type.HEADING:
+                sections.append(block)
+            elif block.block_type == WorkflowBlock.Type.MARKDOWN:
+                block.rendered_body = render_workflow_markdown(
+                    block.body_markdown, mode=WorkflowMarkdownMode.MARKDOWN
+                )
+            elif block.block_type == WorkflowBlock.Type.IMAGE:
+                # Validate the stored key without consulting storage or history.
+                try:
+                    WorkflowBlock._meta.get_field("image_key").clean(block.image_key, block)
+                except ValidationError:
+                    block.image_url = None
+                else:
+                    block.image_url = workflow_image_storage().url(block.image_key)
+                if block.image_layout == WorkflowBlock.ImageLayout.PAIRED:
+                    block.rendered_body = render_workflow_markdown(
+                        block.body_markdown, mode=WorkflowMarkdownMode.IMAGE_COMPANION
+                    )
+        context.update(
+            page_title=site_content.effective_workflows_seo_title,
+            meta_description=site_content.effective_workflows_seo_description,
+            workflow_blocks=blocks,
+            workflow_sections=sections,
+            content_updated_at=WorkflowPageState.objects.filter(pk=1).values_list(
+                "content_updated_at", flat=True
+            ).first(),
+        )
         return context
 
 

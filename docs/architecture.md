@@ -163,6 +163,21 @@ the candidate key and leaves any possible object untouched. Before removing
 a reported candidate, pause and drain writes and verify the exact object and
 its references against live blocks and retained history.
 
+### Public AI Workflows page
+
+The public `/ai-workflows/` view loads the existing shared profile and site
+content, the visible current blocks in model order, and the page state's
+content update timestamp. The last two queries are independent of block count.
+It does not load revision payloads or check image availability. Images use
+validated Workflow upload keys and the Workflow storage URL builder.
+
+Heading blocks provide H2/H3 navigation with stable UUID-based anchors.
+Markdown blocks and paired image companions use their respective scoped
+renderers. The public page uses responsive standard, wide and paired figures.
+The SiteContent singleton holds independent optional AI Workflows SEO overrides;
+restoring blocks leaves those fields untouched. The initial page has no update
+timestamp, and checkpoints and SEO edits do not change the content timestamp.
+
 ### Workflow page history and recovery
 
 `home.workflow_mutations` is the write boundary for the shared Workflow page.

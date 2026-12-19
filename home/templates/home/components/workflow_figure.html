@@ -1,0 +1,13 @@
+<figure class="min-w-0 space-y-2">
+  {% if block.image_url %}
+    <a class="block" href="{{ block.image_url }}" aria-label="View full-size image: {{ block.image_alt }}">
+      <img class="mx-auto block h-auto max-w-full rounded-lg" src="{{ block.image_url }}" alt="{{ block.image_alt }}" loading="lazy">
+      <span class="mt-2 block text-center text-sm text-navy-blue underline">View full-size image</span>
+    </a>
+  {% else %}
+    <p>Image unavailable.</p>
+  {% endif %}
+  {% if block.image_caption %}
+    <figcaption class="break-words text-center text-sm text-slate-700">{{ block.image_caption }}</figcaption>
+  {% endif %}
+</figure>

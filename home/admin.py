@@ -116,6 +116,8 @@ class SiteContentAdmin(ModelPermissionAdminMixin, admin.ModelAdmin):
                     "home_seo_description",
                     "projects_seo_title",
                     "projects_seo_description",
+                    "workflows_seo_title",
+                    "workflows_seo_description",
                 )
             },
         ),
@@ -129,6 +131,7 @@ class SiteContentAdmin(ModelPermissionAdminMixin, admin.ModelAdmin):
             "default_seo_description",
             "home_seo_description",
             "projects_seo_description",
+            "workflows_seo_description",
         }
     )
 
