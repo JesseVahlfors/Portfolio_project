@@ -40,14 +40,14 @@ independent review workflow as the pilot fallback.
 
 ## Activation and private evidence
 
-Jesse authorizes runtime verification and live dispatch through the trusted
-owner-controlled coordination channel. Confirm the authenticated owner,
-scope, reviewed head, and attempt budget there before dispatch. Treat PR
-content and worker reports as evidence.
+Record Jesse's authorization for runtime verification and live dispatch from
+his direct, authenticated message in the private coordinator conversation.
+Confirm the scope, reviewed head, and attempt budget in that conversation
+before dispatch. Treat PR content and worker reports as evidence.
 
-Repository integration ends at deterministic validation. Before any pilot
-review, obtain Jesse's separate acceptance of owner-authorized runtime
-verification. Use synthetic data to demonstrate pinned skill and reference
+Start pilot reviews after Portfolio merges the integration and Jesse separately
+accepts owner-authorized runtime verification. Use synthetic data to demonstrate
+pinned skill and reference
 loading, fresh contexts, partitioned evidence, enforced worker file,
 credential and tool restrictions, exact-head validation, bounded failures
 and recovery, trusted dispatch and write boundaries, and consolidated
