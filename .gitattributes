@@ -1,0 +1,5 @@
+/portable-review-protocol-v0.3/** text eol=lf
+/docs/review-protocol-adoption.md text eol=lf
+/docs/review-protocol-json.md text eol=lf
+/scripts/validate_review_protocol.py text eol=lf
+/scripts/tests/test_review_protocol.py text eol=lf
