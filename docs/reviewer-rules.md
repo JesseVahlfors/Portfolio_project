@@ -5,6 +5,19 @@ PR. Agents can report findings. Only humans may approve, and only Jesse may
 squash-merge. Agents never close issues or use approval language such as
 “approved” or “LGTM” to sign off on a PR.
 
+## Portable review pilot
+
+The [Portfolio adoption notes](portable-review-adoption.md) govern conditional
+use of the vendored protocol after Jesse separately accepts runtime
+verification. Use this repository's existing independent review workflow for
+the adoption PR and as the fallback during the pilot. The reviewed base's
+AGENTS.md and reviewer rules govern task and closing-set verification, severity,
+issue registration and deduplication, verification evidence, correction-round
+escalation, the final severity-count summary, and Jesse-only merge authority.
+The protocol's limit of two attempts within an authorized review round applies
+inside that round. Portfolio separately allows at most two rounds of Blocking
+corrections before escalation to Jesse.
+
 ## What to check
 
 1. Confirm the PR covers its issue's acceptance criteria and stays in scope.

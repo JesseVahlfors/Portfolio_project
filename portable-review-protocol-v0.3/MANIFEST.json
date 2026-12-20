@@ -1,0 +1,70 @@
+{
+  "package": "portable-review-protocol",
+  "version": "0.3.0",
+  "version_id": "portable-review-protocol-v0.3",
+  "status": "statically-reviewed",
+  "source_version": "0.2.0",
+  "file_count": 12,
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 2956,
+      "sha256": "02013657203dbf6e7b09c13394226454e7ec635b7b4c8a5418d8de4d94fb49da"
+    },
+    {
+      "path": "VERSION",
+      "bytes": 6,
+      "sha256": "d915cc95d6ca8f47ae297713ed46d4e5c5d99ddd29fc3c61e263bdf305f2b5b0"
+    },
+    {
+      "path": "adapters/cursor-and-generic-harnesses-adapter.md",
+      "bytes": 3243,
+      "sha256": "335ee09dadb3a010f4df069b67ceb5ca4e0968034f602096eb7ea4081a2e6850"
+    },
+    {
+      "path": "adapters/external-reviewer-adapter.md",
+      "bytes": 2724,
+      "sha256": "1da7cdced91d447e0d3d54b90b77de30713c4bcbb558f6872627c601fd972bc9"
+    },
+    {
+      "path": "adapters/grok-bot-adapter.md",
+      "bytes": 4162,
+      "sha256": "7ae3cfdc0bf3a4be55078145078b1904a5448d5f55d733c3fe0115e737e4e747"
+    },
+    {
+      "path": "protocol/review-protocol/SKILL.md",
+      "bytes": 8251,
+      "sha256": "5af8febeff2fe5dae8168639cafa7ecd38c870e5e6a0602b82475a45e3c0bced"
+    },
+    {
+      "path": "protocol/review-protocol/references/consolidation.md",
+      "bytes": 2871,
+      "sha256": "a173688f8af27a6027357daaa1ba6564707ed6f1b7f5d0c45c290d4cda940d0e"
+    },
+    {
+      "path": "protocol/review-protocol/references/evidence-packet.md",
+      "bytes": 6694,
+      "sha256": "2537102b3ead7ab43fd1e15d4ac7ec64fdfec8acc55d1ef0539cfa9ec6691396"
+    },
+    {
+      "path": "protocol/review-protocol/references/output-contract.md",
+      "bytes": 7296,
+      "sha256": "5e0168d13c7ca711e190c9a7517becb32b2f724ace643c12e8e85f20339a36f3"
+    },
+    {
+      "path": "protocol/review-protocol/references/risk-routing.md",
+      "bytes": 4776,
+      "sha256": "5610ad1aea8de00c48a0cf61608f25058326140f79728b4d4d6474e6aa20c6bd"
+    },
+    {
+      "path": "roles/adversarial-reviewer/SKILL.md",
+      "bytes": 6417,
+      "sha256": "56208cfbb766316de79ba2a6a626d92206b365dc8d4316d04edbeb912bd62f83"
+    },
+    {
+      "path": "roles/contract-reviewer/SKILL.md",
+      "bytes": 5125,
+      "sha256": "45d836e7eb6361f793147dcc803c593bdbb86cd8d295bf6e8ade5de7099dc768"
+    }
+  ]
+}

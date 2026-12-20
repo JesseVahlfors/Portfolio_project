@@ -125,5 +125,9 @@ jobs:
         run: ruff check
       - name: Run workflow regression cases
         run: python -m unittest discover -s scripts/ci -p '*_tests.py' -v
+      - name: Validate the Portable Review Protocol package
+        run: python scripts/validate_review_protocol.py
+      - name: Run Portable Review Protocol regression cases
+        run: python -m unittest discover -s scripts/tests -v
       - name: Check documentation for placeholders
         run: python -m scripts.ci.check_docs

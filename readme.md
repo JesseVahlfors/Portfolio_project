@@ -212,6 +212,8 @@ python manage.py makemigrations --check --dry-run --settings=portfolio_project.s
 python -m pytest --cov --cov-report=term-missing -o verbosity_subtests=1
 ruff check
 python -m unittest discover -s scripts/ci -p '*_tests.py' -v
+python scripts/validate_review_protocol.py
+python -m unittest discover -s scripts/tests -v
 python -m scripts.ci.check_docs
 ```
 
