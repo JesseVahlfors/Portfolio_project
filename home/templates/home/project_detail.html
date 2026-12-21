@@ -14,9 +14,11 @@
       {{ project.title }}
     </h1>
 
-    <p class="text-base sm:text-lg md:text-xl text-center max-w-prose">
-      {{ project.hero_text }}
-    </p>
+    {% if project.hero_text %}
+      <p class="text-base sm:text-lg md:text-xl text-center max-w-prose">
+        {{ project.hero_text }}
+      </p>
+    {% endif %}
 
     <!-- Hero buttons -->
     <div
@@ -99,12 +101,16 @@
       <div class="md:w-10/12 mx-auto flex flex-col gap-16">
 
         <!-- Overview -->
-        <div>
-          <h2 class="text-2xl font-bold mb-4">Project Overview</h2>
+        <section aria-labelledby="project-overview">
+          {% comment %}Markdown supplies H2-H6 directly under the page H1.{% endcomment %}
+          <p id="project-overview" class="text-2xl font-bold mb-4">Project Overview</p>
           <div class="markdown-content flex flex-col gap-10 text-lg text-sky-800">
             {{ project.detail_description|render_markdown }}
           </div>
-        </div>
+          {% if project.slug == "job-application-tracker" %}
+            {% include "home/partials/project_diagram.html" only %}
+          {% endif %}
+        </section>
 
         <!-- Technologies -->
         <div>
@@ -118,9 +124,11 @@
           </ul>
         </div>
 
-        <!-- See Live -->
+        <!-- External links and project navigation -->
         <div>
-          <h2 class="text-2xl font-bold mb-4">See Live</h2>
+          {% if project.link or project.project_github or project.pypi_url %}
+            <h2 class="text-2xl font-bold mb-4">See Live</h2>
+          {% endif %}
 
           <div
             class="w-full max-w-md md:max-w-none

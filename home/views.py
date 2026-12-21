@@ -131,11 +131,9 @@ class ProjectDetailView(PublicContentMixin, DetailView):
         context["meta_description"] = description
         context["is_main_page"] = False
 
-        skills = project.skills
-        if skills:
-            context["skills"] = skills.split(",")
-        else:
-            context["skills"] = None
+        context["skills"] = [
+            skill.strip() for skill in (project.skills or "").split(",") if skill.strip()
+        ]
         return context
 
     def get_object(self):

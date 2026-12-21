@@ -1,7 +1,9 @@
+import re
 from datetime import date
 from unittest.mock import patch
 from xml.etree import ElementTree
 
+from django.template.loader import render_to_string
 from django.test import SimpleTestCase, TestCase
 from django.utils.html import escape
 
@@ -58,15 +60,96 @@ class ProjectRouteTests(TestCase):
             date_completed=date(2025, 1, 2),
             link="/compression_demo/",
         )
+        cls.case_study = Project.objects.create(
+            title="Job Application Tracker",
+            slug="job-application-tracker",
+            date_completed=date(2025, 1, 3),
+            skills=" Python, , Django , PostgreSQL, ",
+        )
 
     def test_home_and_project_listing_keep_their_public_links(self):
-        response = self.client.get("/")
+        with self.assertNumQueries(3):
+            response = self.client.get("/")
         self.assertContains(response, 'hx-post="/contact/"')
         self.assertContains(response, 'href="/projects/JSON-Parser/"')
 
-        response = self.client.get("/projects/")
+        with self.assertNumQueries(3):
+            response = self.client.get("/projects/")
         self.assertContains(response, 'href="/projects/JSON-Parser/"')
         self.assertContains(response, 'href="/projects/jv-compression-tool/"')
+        self.assertContains(response, f'href="{self.case_study.get_absolute_url()}"')
+
+    def test_case_study_without_public_links_or_hero_text(self):
+        with self.assertNumQueries(3):
+            response = self.client.get(self.case_study.get_absolute_url())
+        self.assertNotContains(response, ">See Live</h2>")
+        self.assertNotContains(response, "text-center max-w-prose")
+        self.assertContains(response, "ALL PROJECTS", count=1)
+        self.assertRegex(
+            response.content.decode(), r'<a href="/projects/"[^>]*>\s*ALL PROJECTS\s*</a>'
+        )
+        self.assertEqual(self.client.get("/projects/").status_code, 200)
+        self.assertEqual(response.context["skills"], ["Python", "Django", "PostgreSQL"])
+        for skill in response.context["skills"]:
+            self.assertRegex(response.content.decode(), rf'<li[^>]*>\s*{skill}\s*</li>')
+        self.assertNotRegex(response.content.decode(), r'<li[^>]*>\s*</li>')
+
+    def test_each_public_link_enables_see_live(self):
+        for field, url in (
+            ("link", "/JSON_parser/"),
+            ("project_github", "https://github.com/example/project"),
+            ("pypi_url", "https://pypi.org/project/example/"),
+        ):
+            with self.subTest(field=field):
+                links = dict.fromkeys(("link", "project_github", "pypi_url"), "")
+                links[field] = url
+                Project.objects.filter(pk=self.case_study.pk).update(
+                    **links, hero_text="Example introduction."
+                )
+                response = self.client.get(self.case_study.get_absolute_url())
+                self.assertContains(response, ">See Live</h2>", count=1)
+                self.assertContains(response, f'href="{url}"', count=2)
+                self.assertContains(response, "Example introduction.", count=1)
+                self.assertContains(response, "ALL PROJECTS", count=1)
+
+    def test_overview_region_preserves_markdown_heading_levels(self):
+        levels = range(2, 7)
+        self.case_study.detail_description = "\n\n".join(
+            f"{'#' * level} Section {level}" for level in levels
+        )
+        self.case_study.save(update_fields=["detail_description"])
+        response = self.client.get(self.case_study.get_absolute_url())
+        self.assertContains(response, "<h1", count=1)
+        self.assertContains(response, 'id="project-overview"')
+        overview = response.content.decode().split(
+            '<section aria-labelledby="project-overview">', 1
+        )[1].split("</section>", 1)[0]
+        self.assertEqual(
+            re.findall(r"<h([1-6])[^>]*>(.*?)</h\1>", overview),
+            [(str(level), f"Section {level}") for level in levels],
+        )
+
+    def test_diagram_hook_is_scoped_and_empty_until_wired(self):
+        template = "home/partials/project_diagram.html"
+        response = self.client.get(self.case_study.get_absolute_url())
+        self.assertTemplateUsed(response, template)
+        response = self.client.get(self.parser.get_absolute_url())
+        self.assertTemplateNotUsed(response, template)
+        path = "example/diagram.png"
+        with patch(
+            "django.contrib.staticfiles.storage.staticfiles_storage.url",
+            return_value="/static/example/diagram.123abc.png",
+        ) as static_url:
+            self.assertEqual(render_to_string(template).strip(), "")
+            static_url.assert_not_called()
+            rendered = render_to_string(
+                template, {"diagram_path": path, "diagram_alt": 'Example "flow"'}
+            )
+        static_url.assert_called_once_with(path)
+        self.assertHTMLEqual(
+            rendered,
+            '<img src="/static/example/diagram.123abc.png" alt="Example &quot;flow&quot;">',
+        )
 
     def test_project_details_and_demos_link_to_each_other(self):
         for project_path, project, demo_path, demo_heading in (
@@ -85,18 +168,21 @@ class ProjectRouteTests(TestCase):
         ):
             with self.subTest(project_path=project_path):
                 self.assertEqual(project.get_absolute_url(), project_path)
-                detail = self.client.get(project_path)
+                with self.assertNumQueries(3):
+                    detail = self.client.get(project_path)
                 self.assertContains(detail, project.title)
                 self.assertContains(detail, f'href="{demo_path}"')
 
-                demo = self.client.get(demo_path)
+                with self.assertNumQueries(2):
+                    demo = self.client.get(demo_path)
                 self.assertContains(demo, demo_heading)
                 self.assertContains(demo, f'href="{project_path}"')
 
         self.assertEqual(self.client.get("/projects/json-parser/").status_code, 404)
 
     def test_project_sitemap_preserves_slug_spelling(self):
-        response = self.client.get("/sitemap.xml", secure=True)
+        with self.assertNumQueries(2):
+            response = self.client.get("/sitemap.xml", secure=True)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.headers["Content-Type"].startswith("application/xml"))
         sitemap = ElementTree.fromstring(response.content)
@@ -109,6 +195,7 @@ class ProjectRouteTests(TestCase):
                 "https://testserver/ai-workflows/",
                 "https://testserver/projects/JSON-Parser/",
                 "https://testserver/projects/jv-compression-tool/",
+                "https://testserver/projects/job-application-tracker/",
             },
         )
 
