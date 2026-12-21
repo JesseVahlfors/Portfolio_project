@@ -18,6 +18,25 @@ The protocol's limit of two attempts within an authorized review round applies
 inside that round. Portfolio separately allows at most two rounds of Blocking
 corrections before escalation to Jesse.
 
+## Delivering the review
+
+Every completed independent review, including a re-review or a review with
+zero findings, requires a formal GitHub `COMMENT` review bound to the exact
+reviewed head SHA. Use the severity-count summary even when all counts are zero.
+Never submit `APPROVE` or `REQUEST_CHANGES`, or include approval language,
+closing directives, or private content in the review.
+
+The designated Review Coordinator alone handles GitHub review delivery. The
+Coordinator consolidates and deduplicates findings, registers authorized
+Nonblocking issues under the rules below, submits the formal review, and
+verifies that GitHub recorded it as `COMMENTED` against the exact reviewed
+head SHA. If the PR head changes, review the updated head before treating
+the current PR head as reviewed.
+
+Delegated review workers are read-only on GitHub and send their findings to
+the Coordinator. They may not submit reviews, post PR or issue comments,
+approve, make edits, or create issues.
+
 ## What to check
 
 1. Confirm the PR covers its issue's acceptance criteria and stays in scope.
@@ -49,8 +68,8 @@ corrections before escalation to Jesse.
   an approved technical contract, or missing required verification.
 - **Nonblocking** findings warrant follow-up outside this PR. Search open and
   closed issues labeled `review-finding` for the same problem before filing.
-  Link an existing match in the review. When there is no match, the designated
-  independent reviewer may create a `review-finding` issue in the relevant
+  Link an existing match in the review. When there is no match, only the
+  designated Review Coordinator may create a `review-finding` issue in the relevant
   milestone and link it in the review. Include the source PR, exact reviewed
   head, evidence, and a concrete acceptance expectation. Defer triage to the
   milestone review. Keep style preferences and optional improvements out of
@@ -59,8 +78,7 @@ corrections before escalation to Jesse.
 
 Give each finding exactly one category. End with
 `Blocking: N, Nonblocking: N, Informational: N`.
-Reviewers may report findings and create the issues described above. Reviewers
-must never edit or close other issues or modify repository files.
+Reviewers must never edit or close other issues or modify repository files.
 
 ## Re-reviews
 
