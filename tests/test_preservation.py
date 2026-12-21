@@ -3,7 +3,8 @@ from datetime import date
 from unittest.mock import patch
 from xml.etree import ElementTree
 
-from django.template.loader import render_to_string
+from django.contrib.staticfiles import finders
+from django.templatetags.static import static
 from django.test import SimpleTestCase, TestCase
 from django.utils.html import escape
 
@@ -129,27 +130,43 @@ class ProjectRouteTests(TestCase):
             [(str(level), f"Section {level}") for level in levels],
         )
 
-    def test_diagram_hook_is_scoped_and_empty_until_wired(self):
+    def test_case_study_diagrams_render_only_on_the_case_study(self):
         template = "home/partials/project_diagram.html"
         response = self.client.get(self.case_study.get_absolute_url())
         self.assertTemplateUsed(response, template)
-        response = self.client.get(self.parser.get_absolute_url())
-        self.assertTemplateNotUsed(response, template)
-        path = "example/diagram.png"
-        with patch(
-            "django.contrib.staticfiles.storage.staticfiles_storage.url",
-            return_value="/static/example/diagram.123abc.png",
-        ) as static_url:
-            self.assertEqual(render_to_string(template).strip(), "")
-            static_url.assert_not_called()
-            rendered = render_to_string(
-                template, {"diagram_path": path, "diagram_alt": 'Example "flow"'}
-            )
-        static_url.assert_called_once_with(path)
-        self.assertHTMLEqual(
-            rendered,
-            '<img src="/static/example/diagram.123abc.png" alt="Example &quot;flow&quot;">',
+        diagrams = (
+            (
+                "home/diagrams/application-architecture.png",
+                "The browser sends a session cookie to the REST API, which checks the "
+                "session and accesses the database.",
+                "Conceptual application architecture and session authentication boundary.",
+            ),
+            (
+                "home/diagrams/automated-verification.png",
+                "A code change triggers backend, frontend, and end-to-end browser checks, "
+                "which feed into the verification results.",
+                "Conceptual automated verification flow for a code change.",
+            ),
         )
+        for path, alt, caption in diagrams:
+            with self.subTest(path=path):
+                self.assertIsNotNone(finders.find(path))
+                self.assertContains(
+                    response,
+                    f'<figure class="mt-6">'
+                    f'<img src="{static(path)}" alt="{alt}" width="960" height="720" '
+                    'loading="lazy" class="block h-auto max-w-full">'
+                    f'<figcaption class="mt-2">{caption}</figcaption></figure>',
+                    html=True,
+                    count=1,
+                )
+
+        for project in (self.parser, self.compression):
+            with self.subTest(project=project.slug):
+                other = self.client.get(project.get_absolute_url())
+                self.assertTemplateNotUsed(other, template)
+                for path, _, _ in diagrams:
+                    self.assertNotContains(other, static(path))
 
     def test_project_details_and_demos_link_to_each_other(self):
         for project_path, project, demo_path, demo_heading in (

@@ -1,5 +1,23 @@
 {% load static %}
-{% comment %}For each cleared asset, pass diagram_path and diagram_alt to this include.{% endcomment %}
-{% if diagram_path %}
-  <img src="{% static diagram_path %}" alt="{{ diagram_alt }}">
-{% endif %}
+<figure class="mt-6">
+  <img
+    src="{% static 'home/diagrams/application-architecture.png' %}"
+    alt="The browser sends a session cookie to the REST API, which checks the session and accesses the database."
+    width="960"
+    height="720"
+    loading="lazy"
+    class="block h-auto max-w-full"
+  >
+  <figcaption class="mt-2">Conceptual application architecture and session authentication boundary.</figcaption>
+</figure>
+<figure class="mt-6">
+  <img
+    src="{% static 'home/diagrams/automated-verification.png' %}"
+    alt="A code change triggers backend, frontend, and end-to-end browser checks, which feed into the verification results."
+    width="960"
+    height="720"
+    loading="lazy"
+    class="block h-auto max-w-full"
+  >
+  <figcaption class="mt-2">Conceptual automated verification flow for a code change.</figcaption>
+</figure>
