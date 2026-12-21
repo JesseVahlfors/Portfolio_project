@@ -1,0 +1,5 @@
+{% load static %}
+{% comment %}For each cleared asset, pass diagram_path and diagram_alt to this include.{% endcomment %}
+{% if diagram_path %}
+  <img src="{% static diagram_path %}" alt="{{ diagram_alt }}">
+{% endif %}
