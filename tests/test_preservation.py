@@ -1,15 +1,18 @@
 import re
+import warnings
 from datetime import date
 from unittest.mock import patch
 from xml.etree import ElementTree
 
 from django.contrib.staticfiles import finders
+from django.core.paginator import UnorderedObjectListWarning
 from django.templatetags.static import static
 from django.test import SimpleTestCase, TestCase
 from django.utils.html import escape
 
 from home.markdown import render_markdown
 from home.models import Profile, Project, SiteContent
+from home.sitemaps import ProjectsViewSitemap
 
 
 LEGACY_DESCRIPTION = "Welcome to the portfolio of Jesse Vahlfors, a software developer."
@@ -214,6 +217,26 @@ class ProjectRouteTests(TestCase):
                 "https://testserver/projects/jv-compression-tool/",
                 "https://testserver/projects/job-application-tracker/",
             },
+        )
+
+    def test_project_sitemap_paginates_tied_dates_in_primary_key_order(self):
+        Project.objects.update(date_completed=self.parser.date_completed)
+        sitemap = ProjectsViewSitemap()
+        sitemap.limit = 2
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UnorderedObjectListWarning)
+            pages = [
+                [project.get_absolute_url() for project in sitemap.paginator.page(number)]
+                for number in (1, 2)
+            ]
+
+        self.assertEqual(
+            pages,
+            [
+                [self.parser.get_absolute_url(), self.compression.get_absolute_url()],
+                [self.case_study.get_absolute_url()],
+            ],
         )
 
     def test_project_metadata_is_plain_text_and_overview_renders_safe_markdown(self):
