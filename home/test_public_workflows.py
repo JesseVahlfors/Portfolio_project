@@ -168,10 +168,11 @@ class PublicWorkflowTests(TestCase):
         self.assertContains(
             response, f'content="{escape(site.workflows_seo_description)}"'
         )
-        self.assertContains(response, 'href="/ai-workflows/"', count=2)
+        self.assertContains(response, 'href="/ai-workflows/" aria-current="page"', count=2)
+        self.assertContains(response, '<a href="/ai-workflows/">AI Workflows</a>')
         for path in ("/", "/projects/"):
             response = self.client.get(path)
-            self.assertContains(response, 'href="/ai-workflows/"', count=2)
+            self.assertContains(response, 'href="/ai-workflows/">AI Workflows</a>', count=3)
             self.assertNotContains(response, escape(site.workflows_seo_description))
         self.assertContains(self.client.get("/sitemap.xml"), "/ai-workflows/")
         self.assertContains(self.client.get("/robots.txt"), "sitemap.xml")

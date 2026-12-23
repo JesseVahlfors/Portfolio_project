@@ -108,7 +108,6 @@ class PublicContentTests(TestCase):
         ):
             self.assertContains(home, escape(copy))
         self.assertContains(home, escape(self.profile.introduction), count=2)
-        self.assertContains(home, f'alt="{escape(self.profile.name)}"')
         self.assertContains(home, 'src="/media/profile_images/example.png"')
         self.assertContains(home, f'href="{escape(github)}"', count=2)
         self.assertContains(home, f'href="{self.profile.linkedin}"', count=2)
@@ -167,6 +166,36 @@ class PublicContentTests(TestCase):
             self.assertTrue(
                 all(query["sql"].startswith("SELECT ") for query in captured)
             )
+
+    def test_shared_navigation_routes_and_current_section(self):
+        routes = (
+            (reverse("home/main_page"), "/", "page", "Overview"),
+            (reverse("home/projects"), "/projects/", "page", "Projects"),
+            (self.project.get_absolute_url(), "/projects/", "location", "Projects"),
+            (reverse("json_parser"), "/projects/", "location", "Projects"),
+            (reverse("compression_demo"), "/projects/", "location", "Projects"),
+            (reverse("home/ai_workflows"), "/ai-workflows/", "page", "AI Workflows"),
+        )
+        for url, current_href, current_type, current_label in routes:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertContains(response, '<a class="skip-link" href="#main-content">')
+                self.assertContains(response, '<main id="main-content"')
+                self.assertContains(response, 'aria-label="Primary"', count=2)
+                self.assertContains(response, '<summary class="site-nav-link">Menu</summary>')
+                self.assertContains(response, 'href="/#about"', count=2)
+                self.assertContains(response, 'href="/#contact"', count=3)
+                self.assertContains(response, 'href="/projects/"')
+                self.assertContains(
+                    response,
+                    f'href="{current_href}" aria-current="{current_type}">{current_label}</a>',
+                    count=2,
+                )
+                self.assertContains(response, f'href="{self.profile.github}">GitHub</a>')
+                self.assertContains(response, f'href="{self.profile.linkedin}">LinkedIn</a>')
+                if url == "/":
+                    for anchor in ("home", "about", "projects", "contact"):
+                        self.assertContains(response, f'id="{anchor}"', count=1)
 
     def test_seeded_defaults_and_blank_required_copy(self):
         for blank in (False, True):

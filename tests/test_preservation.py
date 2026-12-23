@@ -112,7 +112,8 @@ class ProjectRouteTests(TestCase):
                 )
                 response = self.client.get(self.case_study.get_absolute_url())
                 self.assertContains(response, ">See Live</h2>", count=1)
-                self.assertContains(response, f'href="{url}"', count=2)
+                main = response.content.decode().split("<main", 1)[1].split("</main>", 1)[0]
+                self.assertEqual(main.count(f'href="{url}"'), 2)
                 self.assertContains(response, "Example introduction.", count=1)
                 self.assertContains(response, "ALL PROJECTS", count=1)
 

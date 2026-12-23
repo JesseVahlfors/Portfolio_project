@@ -1,0 +1,7 @@
+{% with route=request.resolver_match.url_name %}
+<a class="site-nav-link" href="{{ overview_url }}"{% if route == "home/main_page" %} aria-current="page"{% endif %}>Overview</a>
+<a class="site-nav-link" href="{{ projects_url }}"{% if route == "home/projects" %} aria-current="page"{% elif route == "home/project_detail" or route == "compression_demo" or route == "json_parser" %} aria-current="location"{% endif %}>Projects</a>
+<a class="site-nav-link" href="{{ workflows_url }}"{% if route == "home/ai_workflows" %} aria-current="page"{% endif %}>AI Workflows</a>
+<a class="site-nav-link" href="{{ overview_url }}#about">About</a>
+<a class="site-nav-link" href="{{ overview_url }}#contact">Contact</a>
+{% endwith %}
