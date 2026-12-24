@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block scripts %}
+  {% if contact_challenge_available %}
+    <script src="https://www.google.com/recaptcha/api.js" defer></script>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  <section class="shell-container py-12 md:py-20">
+    <div class="mx-auto max-w-lg space-y-6">
+      <h1 class="font-display text-4xl font-bold md:text-5xl">Contact</h1>
+      {% for message in messages %}
+        {% if message.extra_tags == "contact-confirmation" %}
+          <p role="status" class="rounded-lg border border-green-200 bg-green-50 p-4 text-green-800">{{ message }}</p>
+        {% endif %}
+      {% endfor %}
+      <p>{{ section_copy.home_contact_intro }}</p>
+      {% include "home/partials/contact_form_slot.html" %}
+      {% if public_email %}
+        <p>Need another way to get in touch? <a class="font-semibold underline" href="mailto:{{ public_email }}">Email me directly</a>.</p>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

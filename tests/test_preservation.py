@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 from django.contrib.staticfiles import finders
 from django.core.paginator import UnorderedObjectListWarning
 from django.templatetags.static import static
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils.html import escape
 
 from home.markdown import render_markdown
@@ -29,12 +29,17 @@ def assert_metadata(test, response, *, title, description):
 
 
 class PublicRouteTests(SimpleTestCase):
-    def test_contact_remains_post_only(self):
-        response = self.client.get("/contact/")
+    @override_settings(
+        RECAPTCHA_PUBLIC_KEY="synthetic-site-key",
+        RECAPTCHA_PRIVATE_KEY="synthetic-secret-key",
+        RECAPTCHA_VERIFY_URL="https://recaptcha.example.invalid/verify",
+    )
+    def test_contact_rejects_unsupported_methods_and_keeps_fragments_db_light(self):
+        response = self.client.put("/contact/")
         self.assertEqual(response.status_code, 405)
-        self.assertEqual(response.headers["Allow"], "POST")
+        self.assertEqual(response.headers["Allow"], "GET, POST, HEAD, OPTIONS")
 
-        response = self.client.post("/contact/")
+        response = self.client.post("/contact/", HTTP_HX_REQUEST="true")
         self.assertContains(response, "Please complete the reCAPTCHA.", status_code=400)
         self.assertContains(response, 'hx-post="/contact/"', status_code=400)
 
@@ -208,6 +213,7 @@ class ProjectRouteTests(TestCase):
         self.assertTrue(response.headers["Content-Type"].startswith("application/xml"))
         sitemap = ElementTree.fromstring(response.content)
         locations = {entry.text for entry in sitemap.findall("{*}url/{*}loc")}
+        self.assertNotIn("https://www.jessevahlfors.com/contact/", locations)
         self.assertEqual(
             locations,
             {
@@ -392,6 +398,7 @@ class PublicMetadataTests(TestCase):
         for path, title in (
             ("/", "Home"),
             ("/projects/", "Projects"),
+            ("/contact/", "Contact"),
             ("/JSON_parser/", "JSON Parser"),
             ("/compression_demo/", "JV Compression Tool"),
         ):
@@ -412,6 +419,7 @@ class PublicMetadataTests(TestCase):
             for path, title in (
                 ("/", "Home"),
                 ("/projects/", "Projects"),
+                ("/contact/", "Contact"),
                 ("/JSON_parser/", "JSON Parser"),
                 ("/compression_demo/", "JV Compression Tool"),
             ):

@@ -39,6 +39,7 @@
     {% url 'home/main_page' as overview_url %}
     {% url 'home/projects' as projects_url %}
     {% url 'home/ai_workflows' as workflows_url %}
+    {% url 'contact' as contact_url %}
     <header class="site-header">
       {% if debug %}
       <div class="bg-orange-600 py-1 text-center text-sm font-bold text-white">
@@ -90,7 +91,7 @@
           <a href="{{ workflows_url }}">AI Workflows</a>
           <a href="{% url 'compression_demo' %}">Compression Demo</a>
           <a href="{% url 'json_parser' %}">JSON Parser</a>
-          <a href="{{ overview_url }}#contact">Contact</a>
+          <a href="{{ contact_url }}">Contact</a>
           {% if github_url %}<a href="{{ github_url }}">GitHub</a>{% endif %}
           {% if linkedin_url %}<a href="{{ linkedin_url }}">LinkedIn</a>{% endif %}
         </nav>
