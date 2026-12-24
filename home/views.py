@@ -19,6 +19,7 @@ from .markdown import (
     render_workflow_markdown,
 )
 from .models import SEO_DESCRIPTION_LIMIT, Project, WorkflowBlock, WorkflowPageState
+from .project_reading import render_project_reading
 from .public_context import PublicContentMixin
 from .workflow_images import workflow_image_storage
 
@@ -151,6 +152,9 @@ class ProjectDetailView(PublicContentMixin, DetailView):
         context["is_main_page"] = False
 
         context["skills"] = project.skill_tags
+        context["project_body"], context["reading_sections"] = render_project_reading(
+            project.detail_description
+        )
         return context
 
     def get_object(self):

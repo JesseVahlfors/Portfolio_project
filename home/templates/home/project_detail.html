@@ -1,167 +1,55 @@
 {% extends 'base.html' %}
-{% load markdown_tags %}
+{% load static %}
+
+{% block scripts %}
+  {% if reading_sections %}<script src="{% static 'js/reading-contents.js' %}" defer></script>{% endif %}
+{% endblock %}
 
 {% block content %}
-<section class="text-black">
-
-  <!-- ================= HERO ================= -->
-  <section
-    class="relative w-full h-[calc(100svh-4rem)] bg-main_bg bg-cover bg-center
-           flex flex-col items-center justify-center
-           gap-6 px-6 py-24 sm:py-28 md:py-20 lg:py-60"
-  >
-    <h1 class="text-4xl lg:text-6xl text-center font-bold uppercase">
-      {{ project.title }}
-    </h1>
-
-    {% if project.hero_text %}
-      <p class="text-base sm:text-lg md:text-xl text-center max-w-prose">
-        {{ project.hero_text }}
-      </p>
-    {% endif %}
-
-    <!-- Hero buttons -->
-    <div
-    class="w-full max-w-md md:max-w-none mx-auto
-            grid grid-cols-1 sm:grid-cols-2
-            place-items-center
-            md:flex md:flex-row md:justify-center
-            gap-3 sm:gap-4 md:gap-8"
-    >
-      {% if project.link %}
-        <a href="{{ project.link }}"
-           class="w-full md:w-auto text-center
-                  bg-navy-blue text-white font-bold
-                  rounded-lg shadow-md shadow-zinc-400
-                  hover:-translate-y-0.5 duration-300
-                  px-4 sm:px-6 md:px-10 py-3 sm:py-4
-                  text-base sm:text-lg">
-          LIVE LINK
-        </a>
-      {% endif %}
-
-      {% if project.project_github %}
-        <a href="{{ project.project_github }}" target="_blank"
-           class="w-full md:w-auto text-center
-                  bg-navy-blue text-white font-bold
-                  rounded-lg shadow-md shadow-zinc-400
-                  hover:-translate-y-0.5 duration-300
-                  px-4 sm:px-6 md:px-10 py-3 sm:py-4
-                  text-base sm:text-lg">
-          GITHUB
-        </a>
-      {% endif %}
-
-      {% if project.pypi_url %}
-        <a href="{{ project.pypi_url }}"
-           class="w-full md:w-auto text-center
-                  bg-navy-blue text-white font-bold
-                  rounded-lg shadow-md shadow-zinc-400
-                  hover:-translate-y-0.5 duration-300
-                  px-4 sm:px-6 md:px-10 py-3 sm:py-4
-                  text-base sm:text-lg">
-          PyPi LINK
-        </a>
+<article class="reading-page">
+  <header class="reading-header">
+    <div class="shell-container">
+      <a class="reading-back" href="{% url 'home/projects' %}">All projects</a>
+      <h1>{{ project.title }}</h1>
+      {% if project.hero_text %}<p class="reading-intro">{{ project.hero_text }}</p>{% endif %}
+      {% if project.link or project.project_github or project.pypi_url %}
+        <ul class="reading-links">
+          {% if project.link %}<li><a href="{{ project.link }}">Live project</a></li>{% endif %}
+          {% if project.project_github %}<li><a href="{{ project.project_github }}" target="_blank" rel="noopener noreferrer">GitHub</a></li>{% endif %}
+          {% if project.pypi_url %}<li><a href="{{ project.pypi_url }}">PyPI</a></li>{% endif %}
+        </ul>
       {% endif %}
     </div>
-  </section>
+  </header>
 
-<!-- ================= CONTENT ================= -->
-<section class="w-full bg-amber-50/40">
+  {% if project.image or project_body or skills or project.slug == "job-application-tracker" %}
+  <div class="shell-container reading-layout{% if reading_sections %} reading-layout-with-contents{% endif %}">
+    {% include 'home/components/reading_contents.html' with sections=reading_sections label='Project sections' only %}
+    <div class="reading-body">
+      {% if project.image %}
+        <img src="{{ project.image.url }}" alt="{{ project.title }}" class="reading-project-image">
+      {% endif %}
 
-  <div class="max-w-5xl mx-auto px-4 md:px-8 py-20">
-
-    <!-- White content panel -->
-    <div
-      class="bg-white rounded-2xl
-             shadow-lg shadow-amber-600/10
-             border border-amber-100/60
-             px-4 md:px-10 py-12 md:py-16
-             flex flex-col gap-32"
-    >
-
-      <!-- Project Image -->
-      <div class="flex justify-center w-full">
-        {% if project.image %}
-          <div class="max-w-5xl bg-white/40 overflow-hidden rounded-xl shadow-[0px_0px_20px_4px] shadow-amber-600/20 flex items-center justify-center">
-            <img
-              src="{{ project.image.url }}"
-              alt="{{ project.title }}"
-              class="block max-h-full w-full object-contain"
-            >
-          </div>
-        {% else %}
-          <div class="w-full max-w-5xl h-96 bg-amber-100 rounded-xl flex items-center justify-center">
-            <p class="text-navy-blue">No Image Available</p>
-          </div>
-        {% endif %}
-      </div>
-
-      <!-- Text content -->
-      <div class="md:w-10/12 mx-auto flex flex-col gap-16">
-
-        <!-- Overview -->
-        <section aria-labelledby="project-overview">
-          {% comment %}Markdown supplies H2-H6 directly under the page H1.{% endcomment %}
-          <p id="project-overview" class="text-2xl font-bold mb-4">Project Overview</p>
-          <div class="markdown-content flex flex-col gap-10 text-lg text-sky-800">
-            {{ project.detail_description|render_markdown }}
-          </div>
+      {% if project_body or project.slug == "job-application-tracker" %}
+        <section class="reading-prose" aria-labelledby="project-overview">
+          <p id="project-overview" class="reading-overview">Project overview</p>
+          {% if project_body %}<div class="markdown-content">{{ project_body }}</div>{% endif %}
           {% if project.slug == "job-application-tracker" %}
-            {% include "home/partials/project_diagram.html" only %}
+            {% include 'home/partials/project_diagram.html' only %}
           {% endif %}
         </section>
+      {% endif %}
 
-        <!-- Technologies -->
-        <div>
-          <h2 class="text-2xl font-bold mb-4">Technologies Used</h2>
-          <ul class="flex flex-wrap gap-4">
-            {% for skill in skills %}
-              <li class="bg-amber-100 text-navy-blue font-semibold px-4 py-2 rounded-lg">
-                {{ skill }}
-              </li>
-            {% endfor %}
+      {% if skills %}
+        <section class="reading-prose">
+          <h2 class="reading-heading">Technologies used</h2>
+          <ul class="reading-tags">
+            {% for skill in skills %}<li>{{ skill }}</li>{% endfor %}
           </ul>
-        </div>
-
-        <!-- External links and project navigation -->
-        <div>
-          {% if project.link or project.project_github or project.pypi_url %}
-            <h2 class="text-2xl font-bold mb-4">See Live</h2>
-          {% endif %}
-
-          <div
-            class="w-full max-w-md md:max-w-none
-                   grid grid-cols-1 sm:grid-cols-2 md:flex md:flex-row
-                   gap-3 sm:gap-4 md:gap-8"
-          >
-            {% if project.link %}
-              <a href="{{ project.link }}" class="w-full md:w-auto text-center bg-navy-blue text-white font-bold rounded-lg shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300 px-4 sm:px-6 md:px-10 py-3 sm:py-4 text-base sm:text-lg">
-                LIVE LINK
-              </a>
-            {% endif %}
-
-            {% if project.project_github %}
-              <a href="{{ project.project_github }}" target="_blank" class="w-full md:w-auto text-center bg-navy-blue text-white font-bold rounded-lg shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300 px-4 sm:px-6 md:px-10 py-3 sm:py-4 text-base sm:text-lg">
-                GITHUB
-              </a>
-            {% endif %}
-
-            {% if project.pypi_url %}
-              <a href="{{ project.pypi_url }}" class="w-full md:w-auto text-center bg-navy-blue text-white font-bold rounded-lg shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300 px-4 sm:px-6 md:px-10 py-3 sm:py-4 text-base sm:text-lg">
-                PyPi LINK
-              </a>
-            {% endif %}
-
-            <a href="{% url 'home/projects' %}" class="w-full md:w-auto text-center bg-gray-300 text-navy-blue font-bold rounded-lg shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300 px-4 sm:px-6 md:px-10 py-3 sm:py-4 text-base sm:text-lg">
-              ALL PROJECTS
-            </a>
-          </div>
-        </div>
-
-      </div>
-
+        </section>
+      {% endif %}
     </div>
   </div>
-</section>
+  {% endif %}
+</article>
 {% endblock %}

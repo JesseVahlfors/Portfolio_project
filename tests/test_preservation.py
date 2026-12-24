@@ -91,11 +91,11 @@ class ProjectRouteTests(TestCase):
     def test_case_study_without_public_links_or_hero_text(self):
         with self.assertNumQueries(3):
             response = self.client.get(self.case_study.get_absolute_url())
-        self.assertNotContains(response, ">See Live</h2>")
-        self.assertNotContains(response, "text-center max-w-prose")
-        self.assertContains(response, "ALL PROJECTS", count=1)
+        self.assertNotContains(response, 'class="reading-links"')
+        self.assertNotContains(response, 'class="reading-intro"')
+        self.assertContains(response, "All projects", count=1)
         self.assertRegex(
-            response.content.decode(), r'<a href="/projects/"[^>]*>\s*ALL PROJECTS\s*</a>'
+            response.content.decode(), r'<a class="reading-back" href="/projects/">All projects</a>'
         )
         self.assertEqual(self.client.get("/projects/").status_code, 200)
         self.assertEqual(response.context["skills"], ["Python", "Django", "PostgreSQL"])
@@ -103,7 +103,7 @@ class ProjectRouteTests(TestCase):
             self.assertRegex(response.content.decode(), rf'<li[^>]*>\s*{skill}\s*</li>')
         self.assertNotRegex(response.content.decode(), r'<li[^>]*>\s*</li>')
 
-    def test_each_public_link_enables_see_live(self):
+    def test_each_public_link_appears_in_the_reading_header(self):
         for field, url in (
             ("link", "/JSON_parser/"),
             ("project_github", "https://github.com/example/project"),
@@ -116,11 +116,12 @@ class ProjectRouteTests(TestCase):
                     **links, hero_text="Example introduction."
                 )
                 response = self.client.get(self.case_study.get_absolute_url())
-                self.assertContains(response, ">See Live</h2>", count=1)
-                main = response.content.decode().split("<main", 1)[1].split("</main>", 1)[0]
-                self.assertEqual(main.count(f'href="{url}"'), 2)
-                self.assertContains(response, "Example introduction.", count=1)
-                self.assertContains(response, "ALL PROJECTS", count=1)
+                header = response.content.decode().split('<header class="reading-header">', 1)[1]
+                header = header.split("</header>", 1)[0]
+                self.assertIn('class="reading-links"', header)
+                self.assertEqual(header.count(f'href="{url}"'), 1)
+                self.assertIn("Example introduction.", header)
+                self.assertIn("All projects", header)
 
     def test_overview_region_preserves_markdown_heading_levels(self):
         levels = range(2, 7)
@@ -132,7 +133,7 @@ class ProjectRouteTests(TestCase):
         self.assertContains(response, "<h1", count=1)
         self.assertContains(response, 'id="project-overview"')
         overview = response.content.decode().split(
-            '<section aria-labelledby="project-overview">', 1
+            'aria-labelledby="project-overview">', 1
         )[1].split("</section>", 1)[0]
         self.assertEqual(
             re.findall(r"<h([1-6])[^>]*>(.*?)</h\1>", overview),
@@ -259,7 +260,7 @@ class ProjectRouteTests(TestCase):
             '<p>Parse <strong>JSON</strong> &amp; apply &quot;strict&quot; rules.</p>',
             html=True,
         )
-        self.assertContains(response, f'href="{self.parser.project_github}"', count=2)
+        self.assertContains(response, f'href="{self.parser.project_github}"', count=1)
 
     def test_project_metadata_falls_back_to_title_without_a_description(self):
         response = self.client.get("/projects/jv-compression-tool/")
@@ -293,7 +294,10 @@ class ProjectRouteTests(TestCase):
             title="JSON Parser project | Software Developer",
             description="Heading One Two First Second Quoted code Left Right A B",
         )
-        self.assertContains(response, rendered, html=True)
+        with_heading_target = rendered.replace(
+            "<h2>", '<h2 id="project-section-heading" tabindex="-1">', 1
+        )
+        self.assertContains(response, with_heading_target, html=True)
 
     def test_project_metadata_preserves_inline_continuity_and_decodes_entities_once(
         self,

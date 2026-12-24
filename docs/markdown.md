@@ -24,8 +24,8 @@ pipeline in [`home/markdown.py`](../home/markdown.py):
    allowlist, strips HTML comments and active tags (`script`, `style`, `iframe`,
    `object`, `embed`, `svg`, `math`), strips inline CSS (`style`), event
    handlers, `id`, and arbitrary classes, adds `rel="noopener noreferrer"` on
-   links, and sets `loading="lazy"` on images. Only sanitized `nh3` output is
-   marked safe via `mark_safe()`; raw fields are never output with `|safe`.
+   links, and sets `loading="lazy"` on images. The shared renderer marks sanitized
+   `nh3` output safe via `mark_safe()`. Raw fields are never output with `|safe`.
 
 ### Supported Markdown contract
 
@@ -48,6 +48,16 @@ pipeline in [`home/markdown.py`](../home/markdown.py):
 - **Images (`<img src>`)**: `https://` and safe root-relative `/path` only
   (`http://`, `mailto:`, `#fragment`, `data:`, `javascript:`, protocol-relative,
   and backslash forms are rejected).
+
+## Project detail contents
+
+Project detail pages derive their contents links from the sanitized H2 through
+H6 headings. The page adds generated `project-section-<slug>` IDs and focus
+targets after sanitization. Headings with no text or image alt text are skipped.
+Headings whose text cannot form a slug use `heading`. Repeated slugs get a
+`--2`, `--3`, and so on suffix in document order. Links are stable across
+renders of the same headings. Renaming a heading or reordering headings that
+share a slug can change which fragment identifies it.
 
 ## Project demo links
 

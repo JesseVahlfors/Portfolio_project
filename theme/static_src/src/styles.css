@@ -446,6 +446,213 @@
     }
   }
 
+  .reading-page {
+    background: var(--bg-canvas);
+    color: var(--ink-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .reading-header {
+    padding-block: clamp(2.5rem, 6vw, 5rem);
+    background: var(--dark-bg);
+    color: var(--dark-body);
+  }
+
+  .reading-header h1 {
+    max-width: 22ch;
+    color: var(--dark-heading);
+    font: 700 clamp(2.25rem, 5vw, 4.5rem) / 1.08 var(--font-display);
+  }
+
+  .reading-header a {
+    color: var(--dark-accent);
+  }
+
+  .reading-header :focus-visible {
+    outline: var(--focus-ring-dark);
+  }
+
+  .reading-back {
+    @apply mb-4 inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4;
+  }
+
+  .reading-intro {
+    @apply mt-4 max-w-prose text-lg leading-relaxed;
+  }
+
+  .reading-meta {
+    @apply mt-5 text-sm;
+  }
+
+  .reading-links {
+    @apply mt-6 flex flex-wrap gap-2;
+  }
+
+  .reading-links a {
+    @apply inline-flex min-h-11 items-center border px-4 font-semibold;
+    border-color: var(--dark-border);
+    border-radius: var(--radius-md);
+    background: var(--dark-card);
+  }
+
+  .reading-links a:hover {
+    @apply underline underline-offset-4;
+    background: var(--dark-recessed);
+  }
+
+  .reading-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: clamp(1rem, 3vw, 2.5rem);
+    padding-block: clamp(1.5rem, 5vw, 4rem);
+  }
+
+  .reading-sidebar,
+  .reading-jump,
+  .reading-body {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    background: var(--bg-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .reading-sidebar {
+    display: none;
+  }
+
+  .reading-contents-title {
+    @apply font-semibold text-warm-ink;
+  }
+
+  .reading-jump summary {
+    @apply cursor-pointer px-4 py-3;
+  }
+
+  .reading-jump nav {
+    @apply border-t border-warm-line px-3 py-2;
+    max-height: 50vh;
+    overflow-y: auto;
+  }
+
+  .reading-section-links a {
+    @apply flex min-h-11 items-center px-3 py-2 text-sm;
+    border-inline-start: 2px solid transparent;
+    border-radius: var(--radius-sm);
+  }
+
+  .reading-section-links a:hover {
+    @apply underline underline-offset-4;
+    background: var(--bg-hover);
+  }
+
+  .reading-section-links a[aria-current="location"] {
+    border-inline-start-color: var(--accent-ochre);
+    background: var(--accent-green-soft);
+    color: var(--accent-green);
+    font-weight: 600;
+  }
+
+  .reading-section-nested {
+    padding-inline-start: 0.875rem;
+  }
+
+  .reading-body {
+    padding: clamp(1rem, 4vw, 3rem);
+  }
+
+  .reading-body > * + * {
+    margin-block-start: 1.5rem;
+  }
+
+  .reading-body > :is(h2, section):not(:first-child) {
+    margin-block-start: 2.5rem;
+  }
+
+  .reading-prose {
+    max-width: 40rem;
+    margin-inline: auto;
+  }
+
+  .reading-heading,
+  .reading-subheading,
+  .reading-overview {
+    @apply font-display font-bold text-warm-ink;
+  }
+
+  .reading-heading {
+    @apply text-2xl sm:text-3xl;
+  }
+
+  .reading-subheading {
+    @apply text-xl sm:text-2xl;
+  }
+
+  .reading-overview {
+    @apply mb-3 text-lg;
+  }
+
+  .reading-project-image {
+    @apply mx-auto block h-auto max-w-full rounded-lg;
+  }
+
+  .reading-tags {
+    @apply mt-3 flex flex-wrap gap-2 text-sm;
+  }
+
+  .reading-tags li {
+    @apply max-w-full rounded-md border border-warm-line bg-warm-recessed px-2.5 py-1;
+  }
+
+  .reading-body .markdown-content {
+    @apply space-y-4 leading-relaxed;
+  }
+
+  .reading-body .markdown-content :is(h2, h3, h4, h5, h6) {
+    @apply mt-7 font-display text-warm-ink;
+  }
+
+  .reading-body :is(.markdown-content a, figure a) {
+    color: var(--accent-green);
+  }
+
+  .reading-body .markdown-content pre {
+    background: var(--bg-recessed);
+    overflow-wrap: normal;
+  }
+
+  .reading-body .markdown-content table {
+    table-layout: fixed;
+  }
+
+  .reading-body .markdown-content :is(td, th) {
+    @apply px-2;
+  }
+
+  @media (width > 1020px) {
+    .reading-layout-with-contents {
+      grid-template-columns: minmax(13rem, 15rem) minmax(0, 1fr);
+    }
+
+    .reading-sidebar {
+      display: block;
+      position: sticky;
+      inset-block-start: calc(var(--header-h) + 1.5rem);
+      max-height: calc(100dvh - var(--header-h) - 3rem);
+      overflow-y: auto;
+      padding: 1rem;
+    }
+
+    .reading-sidebar .reading-contents-title {
+      margin-block-end: 0.5rem;
+      padding-inline: 0.75rem;
+    }
+
+    .reading-jump {
+      display: none;
+    }
+  }
+
   .markdown-content h2 {
     @apply text-xl sm:text-2xl font-bold text-black mt-2;
   }

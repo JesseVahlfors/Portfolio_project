@@ -107,7 +107,7 @@ class PublicWorkflowTests(TestCase):
         )
         for anchor in anchors:
             self.assertContains(response, f'id="{anchor}"', count=1)
-            self.assertContains(response, f'href="#{anchor}"', count=1)
+            self.assertContains(response, f'href="#{anchor}"', count=2)
         self.assertLess(
             html.index('id="' + anchors[0]), html.index('id="' + anchors[1])
         )

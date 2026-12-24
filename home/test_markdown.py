@@ -274,7 +274,7 @@ def test_public_pages_render_safe_markdown_and_oversized_stored_fallback(client)
     detail_resp = client.get(project.get_absolute_url())
     assert detail_resp.status_code == 200
     detail_html = detail_resp.content.decode("utf-8")
-    assert "<h2>Summary</h2>" in detail_html
+    assert '<h2 id="project-section-summary" tabindex="-1">Summary</h2>' in detail_html
     assert "<strong>Django</strong>" in detail_html
     # Interim meta description uses safe rendered text, not raw Markdown syntax.
     assert "**Django**" not in detail_resp.context["meta_description"]
@@ -289,4 +289,5 @@ def test_public_pages_render_safe_markdown_and_oversized_stored_fallback(client)
     over_html = over_resp.content.decode("utf-8")
     assert OVERSIZED_FALLBACK_HTML in over_html
     assert "LEAK_MARKER" not in over_html
+    assert "Project sections" not in over_html
     assert over_resp.context["meta_description"] == project.title

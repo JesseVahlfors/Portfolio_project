@@ -1,0 +1,7 @@
+<ul class="reading-section-links">
+  {% for section in sections %}
+    <li{% if section.heading_level > 2 %} class="reading-section-nested"{% endif %}>
+      <a href="#{{ section.anchor }}">{{ section.heading_text }}</a>
+    </li>
+  {% endfor %}
+</ul>
