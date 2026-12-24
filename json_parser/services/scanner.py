@@ -2,6 +2,11 @@ from enum import StrEnum, auto
 from typing import Any, List
 
 MAX_DEPTH = 20
+JSON_WHITESPACE = " \t\r\n"
+
+
+def is_ascii_digit(char: str) -> bool:
+    return "0" <= char <= "9"
 
 
 class JSONDepthError(ValueError):
@@ -64,10 +69,10 @@ class Scanner:
             raise Exception("Invalid JSON: Depth cannot be negative.")
         
     def scan_tokens(self) -> list[Token]:
-        # Check that the string starts with a object or array
+        # Require a container at the start unless the input is all JSON whitespace.
         if not self.is_at_end(): 
             first_char = self.json_string[0]
-            if first_char != '{' and first_char != '[':
+            if first_char not in '{[' and self.json_string.strip(JSON_WHITESPACE):
                 raise self.syntax_error("JSON must start with an object or array", 0)
             
         while not self.is_at_end():
@@ -110,7 +115,7 @@ class Scanner:
             case ',':
                 self.add_token(TokenType.COMMA, char)
             case _:
-                if char.isdigit() or char == '-':
+                if is_ascii_digit(char) or char == '-':
                     self.add_number()
                 elif char.isalpha():
                     self.add_keyword()
@@ -177,25 +182,25 @@ class Scanner:
 
         # negative sign
         if value[0] == '-':
-            if self.is_at_end() or not self.peek().isdigit():
+            if not is_ascii_digit(self.peek()):
                 raise self.syntax_error("Expected a digit after the minus sign", self.current_position)
             value.append(self.advance())
 
         # leading zero check
         if value[-1] == '0':
-            if not self.is_at_end() and self.peek().isdigit():
+            if is_ascii_digit(self.peek()):
                 raise self.syntax_error("Leading zeros in number", self.current_position)
 
         # integer part
-        while not self.is_at_end() and self.peek().isdigit():
-                value.append(self.advance())
+        while is_ascii_digit(self.peek()):
+            value.append(self.advance())
         
         # decimal part
         if not self.is_at_end() and self.peek() == '.':
             value.append(self.advance())
-            if self.is_at_end() or not self.peek().isdigit():
+            if not is_ascii_digit(self.peek()):
                 raise self.syntax_error("Expected a digit after the decimal point", self.current_position)
-            while not self.is_at_end() and self.peek().isdigit():
+            while is_ascii_digit(self.peek()):
                 value.append(self.advance())
 
         # exponent part
@@ -203,9 +208,9 @@ class Scanner:
             value.append(self.advance())
             if not self.is_at_end() and self.peek() in ('+', '-'):
                 value.append(self.advance())
-            if self.is_at_end() or not self.peek().isdigit():
+            if not is_ascii_digit(self.peek()):
                 raise self.syntax_error("Expected a digit in the exponent", self.current_position)
-            while not self.is_at_end() and self.peek().isdigit():
+            while is_ascii_digit(self.peek()):
                 value.append(self.advance())
 
         self.add_token(TokenType.NUMBER, ''.join(value))

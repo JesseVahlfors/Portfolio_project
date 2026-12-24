@@ -1,5 +1,5 @@
 from typing import Dict, Union, List, NoReturn
-from .scanner import Scanner, Token, TokenType
+from .scanner import JSON_WHITESPACE, Scanner, Token, TokenType
 
 JSONValue = Union[str, int, float, bool, None, 'JSONObject', 'JSONArray']
 JSONObject = Dict[str, JSONValue]
@@ -9,7 +9,8 @@ JSONArray = List[JSONValue]
 def parse(json_string: str) -> JSONValue:
     if not isinstance(json_string, str):
         raise Exception("Invalid JSON: Input must be a valid JSON string")
-    if not json_string.strip():
+    # Let nonempty JSON whitespace reach the scanner's EOF token.
+    if not json_string or (json_string.isspace() and json_string.strip(JSON_WHITESPACE)):
         raise Exception("Invalid JSON: Input is empty or contains only whitespace.")
     
     scanner = Scanner(json_string)

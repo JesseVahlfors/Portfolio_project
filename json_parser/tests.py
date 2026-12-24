@@ -39,9 +39,9 @@ class JsonParserTestCase(TestCase):
             parse("string")
 
     def test_whitespace_only_input(self):
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Unexpected end of input") as context:
             parse("   ")
-        self.assertTrue("Invalid JSON: Input is empty or contains only whitespace." in str(context.exception))
+        self.assertEqual((context.exception.line, context.exception.column), (1, 4))
 
     def test_nested_objects(self):
         json_string = '{"a": {"b": {"c": {"d": {"e": "value"}}}}}'
@@ -312,6 +312,20 @@ def test_parse_rejects_unusable_file(client, parse_url, name, content, message):
     assert response.json() == {"status": "error", "message": message}
 
 
+@pytest.mark.parametrize(
+    "raw_json, message",
+    [
+        ("", "Please paste JSON or upload a .json file."),
+        ("\u00a0", "Unable to parse the JSON input."),
+    ],
+)
+def test_parse_keeps_existing_empty_input_responses(client, parse_url, raw_json, message):
+    response = client.post(parse_url, {"json_input": raw_json})
+
+    assert response.status_code == 400
+    assert response.json() == {"status": "error", "message": message}
+
+
 def test_parse_returns_depth_error(client, parse_url):
     raw_json = "[" * (MAX_DEPTH + 1) + "]" * (MAX_DEPTH + 1)
 
@@ -337,6 +351,27 @@ def test_parse_returns_only_controlled_syntax_diagnostics(client, parse_url, raw
 
     assert response.status_code == 400
     assert response.json() == {"status": "error", "message": f"Invalid JSON at {location}. {reason}."}
+
+
+@pytest.mark.parametrize(
+    "raw_json, location, reason",
+    [
+        ("[²]", "line 1, column 2", "Unexpected character"),
+        ("[1²]", "line 1, column 3", "Unexpected character"),
+        ("[1e²]", "line 1, column 4", "Expected a digit in the exponent"),
+        ("  \n  ", "line 2, column 3", "Unexpected end of input"),
+    ],
+)
+def test_parse_reports_numeric_and_whitespace_errors_then_accepts_valid_json(client, parse_url, raw_json, location, reason):
+    error = client.post(parse_url, {"json_input": raw_json})
+
+    assert error.status_code == 400
+    assert error.json() == {"status": "error", "message": f"Invalid JSON at {location}. {reason}."}
+
+    success = client.post(parse_url, {"json_input": "[0, -3, 12.5, -4.2e+2]"})
+
+    assert success.status_code == 200
+    assert success.json() == {"status": "success", "data": [0, -3, 12.5, -420.0]}
 
 
 def test_parse_reports_syntax_location_for_uploaded_json(client, parse_url):
