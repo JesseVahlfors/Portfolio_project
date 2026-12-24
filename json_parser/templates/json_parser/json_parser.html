@@ -1,103 +1,61 @@
-{% extends 'base.html' %}
+{% extends "base.html" %}
 {% load static %}
 
 {% block title %}JSON Parser{% endblock %}
 
 {% block content %}
-<div class="px-4 py-8 pt-24 bg-main_bg bg-cover flex items-center min-h-screen flex-col gap-8">  
-    <div class="bg-white shadow-lg shadow-amber-600/20 rounded-2xl p-6 w-full max-w-2xl">
-      <h1 class="text-3xl font-semibold text-gray-800 mb-6">Try the JSON Parser</h1> 
-        <form id="json-form" class="space-y-6" action="{% url 'parse_json' %}" method="post" enctype="multipart/form-data">
-            <!-- JSON Text Input -->
-            <div>
-            <label for="json-input" class="block text-gray-700 font-medium mb-2">Paste JSON:</label>
-            <p id="input-warning" class="hidden text-sm text-red-600 mb-2 italic">
-                A file is currently selected.<br>
-                <span class="text-gray-700">Press <strong>“Parse”</strong> to parse the file, <br>or</span>
-                <br>
-                <span class="text-gray-700"><strong>Clear file</strong> to use the text input or examples.</span>
-            </p>
-            <textarea
-                id="json-input"
-                name="json_input"
-                rows="8"
-                class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-y"
-                placeholder='{"example": "value"}'
-            ></textarea>
-            </div>
-    
-            <!-- File Upload -->
-            <div>
-                <label for="json-file" class="block text-gray-700 font-medium mb-2">Upload a JSON file:</label>
-                <span id="file-name-display" class="text-sm text-gray-600 italic">No file selected</span>
-                <input
-                    type="file"
-                    id="json-file"
-                    name="json_file"
-                    accept=".json"
-                    class="hidden"
-                />
-            </div>
-            <label
-                for="json-file"
-                class="cursor-pointer bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium px-4 py-2 rounded shadow-sm transition"
-            >
-                Upload JSON
-            </label>
-
-            
-            <button
-                type="button"
-                id="clear-button"
-                class="ml-5 text-sm text-blue-600 hover:underline"
-            >
-                Clear file
-            </button>
-
-            <!-- premade JSON options-->
-            
-            <label for="json-dropdown" class="block text-gray-700 font-medium mb-2">Or select a JSON to Try:</label>
-            <select id="json-dropdown" class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
-                <option value="">-- Select an example --</option>
-                <option value='{"name": "John", "age": 30, "city": "New York"}'>Valid JSON 1 (Simple)</option>
-                <option value='{"company": "TechCorp", "employees": [{"name": "Alice", "role": "Developer"}, {"name": "Bob", "role": "Manager"}]}'>Valid JSON 2 (Array & Nested Objects)</option>
-                <option value='{"name": "John", "age": 30, "city": "New York",}'>Invalid JSON 1 (Trailing comma)</option>
-                <option value='{"name": "John", age: 30, "city": "New York"}'>Invalid JSON 2 (Missing quotes)</option>
-                <option value='{"name": "John" "age": 30, "city": "New York"}'>Invalid JSON 3 (Missing comma)</option>
-                <option value='{"name": "John", "age": 30, "city": "New York" \}'>Invalid JSON 4 (Unescaped character)</option>
-                <option value='{"name": "John", "age": 30, "city": , "New York"}'>Invalid JSON 5 (Extra comma)</option>
-            </select>
-    
-            <!-- Submit Button -->
-            <div>
-            <button
-                type="submit"
-                class="bg-navy-blue hover:bg-blue-700 text-white font-semibold px-6 py-2 rounded-xl shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300"
-            >
-                Parse
-            </button>
-            </div>
-            </form>
-            <div>
-            <!-- Result Output -->
-        </div>
-        <pre
-        id="result"
-        class="language-json mt-8 hidden
-                bg-gray-100 border border-gray-300 rounded-xl
-                p-4 text-sm font-mono text-gray-800
-                whitespace-pre-wrap break-words
-                overflow-x-hidden"
-        >
-            <code
-            class="language-json block
-                    whitespace-pre-wrap break-words
-                    overflow-wrap-anywhere"
-            ></code>
-        </pre>
+<div class="reading-page">
+  <header class="reading-header">
+    <div class="shell-container">
+      <a class="reading-back" href="{% url 'home/project_detail' slug='JSON-Parser' %}">Go Back</a>
+      <h1>Try the JSON Parser</h1>
     </div>
-    <a href="{% url 'home/project_detail' slug='JSON-Parser' %}" class="bg-gray-300 text-navy-blue text-lg font-bold md:px-10 px-4 py-4 rounded-lg shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300">Go Back</a>
+  </header>
+
+  <div class="shell-container home-section">
+    <div class="home-card home-card-padding mx-auto max-w-3xl space-y-6">
+      <form id="json-form" class="space-y-5" action="{% url 'parse_json' %}" method="post" enctype="multipart/form-data">
+        <div>
+          <label for="json-input" class="demo-label">Paste JSON</label>
+          <textarea id="json-input" name="json_input" rows="8" class="demo-field font-mono" placeholder='{"example": "value"}'></textarea>
+        </div>
+
+        <div>
+          <div class="flex flex-wrap items-center gap-3">
+            <input type="file" id="json-file" name="json_file" accept=".json" class="peer sr-only" aria-describedby="file-name-display input-warning">
+            <label for="json-file" class="demo-secondary cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-[var(--accent-green)] peer-focus-visible:outline-offset-[3px]">Upload JSON</label>
+            <button type="button" id="clear-button" class="home-link">Clear file</button>
+            <span id="file-name-display" role="status" class="text-sm">No file selected</span>
+          </div>
+          <p id="input-warning" class="mt-2 hidden text-sm">
+            Press Parse to parse the selected file. Clear the file to use the text input or examples.
+          </p>
+        </div>
+
+        <div>
+          <label for="json-dropdown" class="demo-label">Or select an example</label>
+          <select id="json-dropdown" class="demo-field">
+            <option value="">-- Select an example --</option>
+            <option value='{"name": "John", "age": 30, "city": "New York"}'>Valid JSON 1 (Simple)</option>
+            <option value='{"company": "TechCorp", "employees": [{"name": "Alice", "role": "Developer"}, {"name": "Bob", "role": "Manager"}]}'>Valid JSON 2 (Array & Nested Objects)</option>
+            <option value='{"name": "John", "age": 30, "city": "New York",}'>Invalid JSON 1 (Trailing comma)</option>
+            <option value='{"name": "John", age: 30, "city": "New York"}'>Invalid JSON 2 (Missing quotes)</option>
+            <option value='{"name": "John" "age": 30, "city": "New York"}'>Invalid JSON 3 (Missing comma)</option>
+            <option value='{"name": "John", "age": 30, "city": "New York" \}'>Invalid JSON 4 (Unescaped character)</option>
+            <option value='{"name": "John", "age": 30, "city": , "New York"}'>Invalid JSON 5 (Extra comma)</option>
+          </select>
+        </div>
+        <button type="submit" class="home-button">Parse</button>
+      </form>
+
+      <p id="parse-status" role="status" class="sr-only"></p>
+      <section id="parse-output" class="demo-output hidden" aria-labelledby="parse-output-heading">
+        <h2 id="parse-output-heading" class="home-card-heading mb-2">Result</h2>
+        <pre id="result"><code class="language-json"></code></pre>
+      </section>
+    </div>
   </div>
+</div>
   <script>
     const csrfToken = '{{ csrf_token }}';
   </script>

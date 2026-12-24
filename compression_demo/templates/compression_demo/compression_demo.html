@@ -1,27 +1,26 @@
 {% extends 'base.html' %}
-{% load static %}
 
 {% block title %}JV Compression Tool{% endblock %}
 
 {% block content %}
-<div class="px-4 py-8 pt-24 bg-main_bg bg-cover min-h-screen">
-  <div class="max-w-6xl mx-auto flex flex-col gap-6">
+<div class="reading-page">
+  <header class="reading-header">
+    <div class="shell-container">
+      <a class="reading-back" href="{% url 'home/project_detail' slug='jv-compression-tool' %}">Go Back</a>
+      <h1>JV Compression Tool</h1>
+      <p class="reading-intro">Try compressing text using my Huffman compression library.</p>
+      <p class="reading-meta">Built from scratch in Python using a custom Huffman tree, heap, and header format.</p>
+    </div>
+  </header>
 
-    <header class="text-center space-y-2">
-      <h1 class="text-3xl font-bold">JV Compression Tool</h1>
-      <p class="text-sm text-gray-800">Try compressing text using my Huffman compression library.</p>
-      <p class="text-xs text-gray-700">
-        Built from scratch in Python using a custom Huffman tree, heap, and header format.
-      </p>
-    </header>
-
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <div class="shell-container home-section space-y-5">
+    <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
 
       <!-- COMPRESS -->
-      <section class="bg-white/90 backdrop-blur rounded-2xl shadow-md p-5 space-y-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-lg font-semibold">Compress</h2>
-          <p class="text-xs text-gray-700">Max ~250 KB</p>
+      <section class="home-card home-card-padding space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="home-card-heading">Compress</h2>
+          <p class="text-sm">Max ~250 KB</p>
         </div>
 
         <form
@@ -29,23 +28,15 @@
           hx-target="#compression-result"
           hx-swap="innerHTML"
           hx-validate="true"
-          class="space-y-3"
+          class="space-y-4"
         >
           {% csrf_token %}
 
-          <div class="flex items-center justify-between">
-            <label class="block text-sm font-medium">
-              Input text
-            </label>
-
-            <div class="flex items-center gap-1 text-xs text-gray-600">
-              <span>or try one of the</span>
-
-              <select
-                id="sample-select"
-                class="border border-gray-300 rounded-md bg-white px-2 py-0.5
-                      focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs"
-              >
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <label for="compress-input" class="demo-label mb-0">Input text</label>
+            <div class="min-w-0">
+              <label for="sample-select" class="demo-label">Sample text</label>
+              <select id="sample-select" class="demo-field">
                 <option value="">Samples…</option>
                 <option value="tiny">Tiny (size increase)</option>
                 <option value="normal">Normal text</option>
@@ -59,50 +50,52 @@
           <textarea
             id="compress-input"
             name="input_text"
-            class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-y"
+            class="demo-field font-mono"
             maxlength="250000"
             rows="10"
           ></textarea>
 
-          <button
-            type="submit"
-            class="bg-navy-blue hover:bg-blue-700 text-white font-semibold px-6 py-2 rounded-xl shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300 active:translate-y-0 active:scale-95 active:shadow-inner"
-          >
-            Compress
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              class="home-button"
+            >
+              Compress
+            </button>
 
-          <button
-            id="copy-btn"
-            type="button"
-            class="px-4 py-2 bg-blue-600 text-white font-medium
-                   hover:bg-blue-700 transition-colors hover:-translate-y-0.5 duration-200 rounded-xl shadow-md shadow-zinc-400 active:translate-y-0 active:scale-95 active:shadow-inner"
-          >
-            Copy
-          </button>
+            <button
+              id="copy-btn"
+              type="button"
+              class="demo-secondary"
+            >
+              Copy
+            </button>
 
-          <button 
-            id="clear-compress" 
-            type="button" 
-            class="px-4 py-2 bg-gray-200 text-gray-800 font-medium hover:bg-gray-300 transition-all active:scale-95 rounded-xl shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-200">
-            Clear
-          </button>
+            <button
+              id="clear-compress"
+              type="button"
+              class="demo-secondary"
+            >
+              Clear
+            </button>
+          </div>
         </form>
 
         <!-- Compression results card -->
-        <div class="border border-dashed border-gray-300 rounded-xl p-4 bg-white">
-          <h3 class="text-sm font-semibold mb-2">Results</h3>
+        <div class="demo-output">
+          <h3 class="home-card-heading mb-2">Results</h3>
 
-          <div id="compression-result" class="text-sm text-gray-500">
+          <div id="compression-result" class="text-sm" aria-live="polite">
             Compressed output will appear here.
           </div>
         </div>
       </section>
 
       <!-- DECOMPRESS -->
-      <section class="bg-white/90 backdrop-blur rounded-2xl shadow-md p-5 space-y-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-lg font-semibold">Decompress</h2>
-          <p class="text-xs text-gray-600">Paste base64</p>
+      <section class="home-card home-card-padding space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="home-card-heading">Decompress</h2>
+          <p class="text-sm">Paste base64</p>
         </div>
 
         <form
@@ -110,39 +103,41 @@
           hx-target="#decompress-result"
           hx-swap="innerHTML"
           hx-validate="true"
-          class="space-y-3"
+          class="space-y-4"
         >
           {% csrf_token %}
 
-          <label class="block text-sm font-medium">Compressed data (base64)</label>
+          <label for="decompress-input" class="demo-label">Compressed data (base64)</label>
           <textarea
             id="decompress-input"
             name="compressed_b64"
-            class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-y"
+            class="demo-field font-mono"
             rows="10"
           ></textarea>
 
-          <button
-            type="submit"
-            class="bg-navy-blue hover:bg-blue-700 text-white font-semibold px-6 py-2 rounded-xl shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-300 active:translate-y-0 active:scale-95 active:shadow-inner"
-          >
-            Decompress
-          </button>
+          <div class="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              class="home-button"
+            >
+              Decompress
+            </button>
 
-          <button 
-            id="clear-decompress" 
-            type="button" 
-            class="px-4 py-2 bg-gray-200 text-gray-800 font-medium hover:bg-gray-300 transition-all active:scale-95 rounded-xl shadow-md shadow-zinc-400 hover:-translate-y-0.5 duration-200">
-            Clear
-          </button>
-
+            <button
+              id="clear-decompress"
+              type="button"
+              class="demo-secondary"
+            >
+              Clear
+            </button>
+          </div>
         </form>
 
         <!-- Decompression results card -->
-        <div class="border border-dashed border-gray-300 rounded-xl p-4 bg-white">
-          <h3 class="text-sm font-semibold mb-2">Output</h3>
+        <div class="demo-output">
+          <h3 class="home-card-heading mb-2">Output</h3>
 
-          <div id="decompress-result" class="text-sm text-gray-500">
+          <div id="decompress-result" class="text-sm" aria-live="polite">
             Decompressed text will appear here.
           </div>
         </div>
@@ -150,52 +145,52 @@
     </div>
 
     <!-- samples -->
-    <details class="mt-6 bg-white/80 backdrop-blur rounded-2xl shadow-md p-5">
-      <summary class="cursor-pointer font-semibold text-sm">
+    <details class="home-card home-card-padding">
+      <summary class="cursor-pointer home-card-heading">
         Why the samples behave like they do
       </summary>
 
-      <div class="mt-4 space-y-4 text-sm text-gray-800">
+      <div class="mt-4 space-y-4 text-sm">
         <div>
           <p class="font-semibold">Tiny input → often gets bigger</p>
-          <p class="text-gray-700">
+          <p>
             Huffman compression always includes a header with padding information and the data needed to rebuild the tree during decompression.
             For very small inputs, this fixed overhead dominates, so the compressed output can be larger than the original.
           </p>
-          <p class="text-gray-700 mt-1">
+          <p class="mt-1">
             <span class="font-medium">Takeaway:</span> Compression has a startup cost.
           </p>
         </div>
 
         <div>
           <p class="font-semibold">Highly repetitive → big wins</p>
-          <p class="text-gray-700">
+          <p>
             When one or a few symbols dominate the input, Huffman assigns them very short codes.
             This lowers the average bits per symbol and results in strong compression.
           </p>
-          <p class="text-gray-700 mt-1">
+          <p class="mt-1">
             <span class="font-medium">Takeaway:</span> Skewed frequency distributions work best.
           </p>
         </div>
 
         <div>
           <p class="font-semibold">Uniform / random → little or no win</p>
-          <p class="text-gray-700">
+          <p>
             If symbols appear with roughly equal frequency, Huffman codes end up close to fixed-width length.
             In that case there is little redundancy to remove, and the header overhead can make the result worse.
           </p>
-          <p class="text-gray-700 mt-1">
+          <p class="mt-1">
             <span class="font-medium">Takeaway:</span> High entropy resists compression.
           </p>
         </div>
 
         <div>
           <p class="font-semibold">Large & skewed → best case</p>
-          <p class="text-gray-700">
+          <p>
             With enough input data, the header cost becomes negligible.
             Strong frequency imbalance then drives excellent compression ratios.
           </p>
-          <p class="text-gray-700 mt-1">
+          <p class="mt-1">
             <span class="font-medium">Takeaway:</span> Size helps, but structure matters more.
           </p>
         </div>        
@@ -204,50 +199,50 @@
     </details>
 
     <!-- implementation notes -->
-    <details class=" bg-white/80 backdrop-blur rounded-2xl shadow-md p-5">
-      <summary class="cursor-pointer font-semibold text-sm">
+    <details class="home-card home-card-padding">
+      <summary class="cursor-pointer home-card-heading">
         How this implementation works
       </summary>
 
-      <div class="mt-4 space-y-4 text-sm text-gray-800">
-        <p class="text-gray-700">
+      <div class="mt-4 space-y-4 text-sm">
+        <p>
           These notes describe how <span class="font-medium">this implementation</span> of Huffman coding works in practice.
         </p>
 
         <div>
           <p class="font-semibold">Frequency counting</p>
-          <p class="text-gray-700">
+          <p>
             The compressor starts by counting how often each byte value appears in the input.
             These frequencies fully determine the structure of the Huffman tree and the final codes.
           </p>
-          <p class="text-gray-700 mt-1">
+          <p class="mt-1">
             Common symbols receive shorter codes, while rare symbols receive longer ones.
           </p>
         </div>
 
         <div>
           <p class="font-semibold">Nodes & tree construction</p>
-          <p class="text-gray-700">
+          <p>
             Each symbol begins as a leaf node containing its frequency.
             Nodes are merged using a min-heap, repeatedly combining the two lowest-weight nodes into a new internal node.
           </p>
-          <p class="text-gray-700 mt-1">
+          <p class="mt-1">
             This continues until a single Huffman tree remains, defining a prefix-free code for all symbols.
           </p>
-          <p class="text-gray-700 mt-2">
+          <p class="mt-2">
             For a visual explanation, see the interactive Huffman tree example on
             <a
               href="https://www.w3schools.com/dsa/dsa_ref_huffman_coding.php"
               target="_blank"
               rel="noopener noreferrer"
-              class="underline hover:text-blue-700"
+              class="home-link"
             >W3Schools</a>.
           </p>
         </div>
 
         <div>
           <p class="font-semibold">Header structure & overhead</p>
-          <p class="text-gray-700">
+          <p>
             The compressed output includes a header containing padding length information and the data required to reconstruct the Huffman tree during decompression.
             This makes decompression deterministic and self-contained, but it also introduces fixed overhead — especially noticeable for small inputs.
           </p>
@@ -256,18 +251,6 @@
     </details>
 
   </div>
-  <div class="mt-8 flex justify-center">
-  <a
-    href="{% url 'home/project_detail' slug='jv-compression-tool' %}"
-    class="bg-gray-300 text-navy-blue text-lg font-bold
-           md:px-10 px-4 py-4 rounded-lg
-           shadow-md shadow-zinc-400
-           hover:-translate-y-0.5 transition duration-300"
-  >
-    Go Back
-  </a>
-</div>
-
 </div>
 
 <script>
@@ -300,16 +283,12 @@
     }
 
     // Button feedback
-    const originalText = copyBtn.textContent;
     copyBtn.textContent = "Moved ✓";
-    copyBtn.classList.remove("bg-blue-600", "hover:bg-blue-700");
-    copyBtn.classList.add("bg-green-600");
+    copyBtn.dataset.moved = "true";
 
     setTimeout(() => {
-      copyBtn.textContent = originalText;
-      copyBtn.classList.remove("bg-green-600");
       copyBtn.textContent = "Copy";
-      copyBtn.classList.add("bg-blue-600", "hover:bg-blue-700");
+      delete copyBtn.dataset.moved;
     }, 1200);
   });
 </script>
@@ -378,8 +357,7 @@
 
       if (input) input.value = "";
       if (result) {
-        result.innerHTML = "Compressed output will appear here.";
-        result.classList.add("text-gray-500");
+        result.textContent = "Compressed output will appear here.";
       }
     });
   }
@@ -391,8 +369,7 @@
 
       if (input) input.value = "";
       if (result) {
-        result.innerHTML = "Decompressed text will appear here.";
-        result.classList.add("text-gray-500");
+        result.textContent = "Decompressed text will appear here.";
       }
     });
   }

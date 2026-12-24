@@ -43,7 +43,7 @@
       </div>
       <ul class="home-projects" role="list">
         {% for project in projects %}
-          {% include "home/components/home_project_card.html" with project=project lead=forloop.first only %}
+          {% include "home/components/project_card.html" with project=project lead=forloop.first only %}
         {% empty %}
           <li>No featured projects yet.</li>
         {% endfor %}
