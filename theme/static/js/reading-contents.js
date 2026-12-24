@@ -21,7 +21,9 @@
       }
 
       // At the document end the final heading may never reach the reading line.
-      if (root.scrollHeight - window.scrollY - root.clientHeight <= 1) {
+      const scrollRange = root.scrollHeight - root.clientHeight;
+      const { scrollY } = window;
+      if (scrollRange > 0 && scrollY > 0 && scrollRange - scrollY <= 1) {
         active = sections.at(-1).link;
       }
     }
