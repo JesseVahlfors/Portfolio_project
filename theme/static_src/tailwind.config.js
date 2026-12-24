@@ -44,6 +44,11 @@ module.exports = {
     theme: {
         extend: {
             colors: {
+                'warm-canvas': 'var(--bg-canvas)',
+                'warm-card': 'var(--bg-card)',
+                'warm-recessed': 'var(--bg-recessed)',
+                'warm-ink': 'var(--ink-primary)',
+                'warm-line': 'var(--border-strong)',
                 'forest-green': '#2E8B57',
                 'terra-cotta': '#E2725B',
                 'soft-gray': '#808080',
@@ -54,6 +59,11 @@ module.exports = {
                 'navy-blue': '#000080',
                 'dark-slate-blue': '#483D8B',
                 'soft-beige': '#ECE5C7',
+            },
+            fontFamily: {
+                display: 'var(--font-display)',
+                'warm-sans': 'var(--font-sans)',
+                'warm-mono': 'var(--font-mono)',
             },
             backgroundImage: {
                 'main_bg': "url('/static/images/bg4.jpg')",

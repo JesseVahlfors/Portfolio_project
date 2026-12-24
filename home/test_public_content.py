@@ -62,8 +62,8 @@ class PublicContentTests(TestCase):
         for marker in (
             'aria-label="Github link"',
             'aria-label="Linked in link"',
-            'aria-label="LinkedIn link"',
-            ">SOCIAL<",
+            ">GitHub</a>",
+            ">LinkedIn</a>",
             'href="mailto:',
         ):
             self.assertNotContains(response, marker)
@@ -108,7 +108,6 @@ class PublicContentTests(TestCase):
         ):
             self.assertContains(home, escape(copy))
         self.assertContains(home, escape(self.profile.introduction), count=2)
-        self.assertContains(home, f'alt="{escape(self.profile.name)}"')
         self.assertContains(home, 'src="/media/profile_images/example.png"')
         self.assertContains(home, f'href="{escape(github)}"', count=2)
         self.assertContains(home, f'href="{self.profile.linkedin}"', count=2)
@@ -167,6 +166,36 @@ class PublicContentTests(TestCase):
             self.assertTrue(
                 all(query["sql"].startswith("SELECT ") for query in captured)
             )
+
+    def test_shared_navigation_routes_and_current_section(self):
+        routes = (
+            (reverse("home/main_page"), "/", "page", "Overview"),
+            (reverse("home/projects"), "/projects/", "page", "Projects"),
+            (self.project.get_absolute_url(), "/projects/", "location", "Projects"),
+            (reverse("json_parser"), "/projects/", "location", "Projects"),
+            (reverse("compression_demo"), "/projects/", "location", "Projects"),
+            (reverse("home/ai_workflows"), "/ai-workflows/", "page", "AI Workflows"),
+        )
+        for url, current_href, current_type, current_label in routes:
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertContains(response, '<a class="skip-link" href="#main-content">')
+                self.assertContains(response, '<main id="main-content"')
+                self.assertContains(response, 'aria-label="Primary"', count=2)
+                self.assertContains(response, '<summary class="site-nav-link">Menu</summary>')
+                self.assertContains(response, 'href="/#about"', count=2)
+                self.assertContains(response, 'href="/#contact"', count=3)
+                self.assertContains(response, 'href="/projects/"')
+                self.assertContains(
+                    response,
+                    f'href="{current_href}" aria-current="{current_type}">{current_label}</a>',
+                    count=2,
+                )
+                self.assertContains(response, f'href="{self.profile.github}">GitHub</a>')
+                self.assertContains(response, f'href="{self.profile.linkedin}">LinkedIn</a>')
+                if url == "/":
+                    for anchor in ("home", "about", "projects", "contact"):
+                        self.assertContains(response, f'id="{anchor}"', count=1)
 
     def test_seeded_defaults_and_blank_required_copy(self):
         for blank in (False, True):
@@ -232,19 +261,25 @@ class PublicContentTests(TestCase):
         self.assertNotContains(home, "Made by")
         self.assert_no_profile_links(home)
 
-        for github, linkedin in (
-            (self.profile.github, ""),
-            (None, self.profile.linkedin),
-        ):
-            with self.subTest(github=github, linkedin=linkedin):
-                Profile.objects.update(github=github, linkedin=linkedin)
-                home = self.client.get(reverse("home/main_page"))
-                self.assertContains(home, f'href="{github or linkedin}"', count=2)
-                if github:
-                    self.assertNotContains(home, 'aria-label="Linked in link"')
-                    self.assertNotContains(home, 'aria-label="LinkedIn link"')
-                else:
-                    self.assertNotContains(home, 'aria-label="Github link"')
+        for missing in (None, "", " \t"):
+            for github, linkedin in (
+                (self.profile.github, missing),
+                (missing, self.profile.linkedin),
+            ):
+                with self.subTest(github=github, linkedin=linkedin):
+                    Profile.objects.update(github=github, linkedin=linkedin)
+                    home = self.client.get(reverse("home/main_page"))
+                    has_github = github == self.profile.github
+                    configured_url = github if has_github else linkedin
+                    self.assertContains(home, f'href="{configured_url}"', count=2)
+                    if has_github:
+                        self.assertContains(home, f'<a href="{github}">GitHub</a>', html=True)
+                        self.assertNotContains(home, ">LinkedIn</a>")
+                        self.assertNotContains(home, 'aria-label="Linked in link"')
+                    else:
+                        self.assertContains(home, f'<a href="{linkedin}">LinkedIn</a>', html=True)
+                        self.assertNotContains(home, ">GitHub</a>")
+                        self.assertNotContains(home, 'aria-label="Github link"')
 
     def assert_shared_reads(self, captured, expected):
         for model in (Profile, SiteContent):
