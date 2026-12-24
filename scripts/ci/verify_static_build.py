@@ -132,6 +132,7 @@ def verify_proxied_requests():
         assert "X-Contact-Fragment" not in response
 
         with patch("home.views.requests.post") as verify_recaptcha:
+            verify_recaptcha.return_value.status_code = 200
             verify_recaptcha.return_value.json.return_value = {"success": True}
             response = client.post(
                 "/contact/", contact_data, HTTP_X_FORWARDED_PROTO="https",

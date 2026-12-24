@@ -28,12 +28,18 @@ logger = logging.getLogger(__name__)
 CONTACT_SUCCESS = "Thanks! Your message was sent. I’ll get back to you."
 
 
-def contact_challenge_available():
-    return bool(
-        settings.RECAPTCHA_PUBLIC_KEY
-        and settings.RECAPTCHA_PRIVATE_KEY
-        and settings.RECAPTCHA_VERIFY_URL
-    )
+def contact_challenge_context():
+    public_key = (settings.RECAPTCHA_PUBLIC_KEY or "").strip()
+    return {
+        "RECAPTCHA_PUBLIC_KEY": public_key,
+        "contact_challenge_available": all(
+            (
+                public_key,
+                (settings.RECAPTCHA_PRIVATE_KEY or "").strip(),
+                (settings.RECAPTCHA_VERIFY_URL or "").strip(),
+            )
+        ),
+    }
 
 
 class MainView(PublicContentMixin, TemplateView):
@@ -62,8 +68,7 @@ class MainView(PublicContentMixin, TemplateView):
         )
         context["is_main_page"] = True
         context["form"] = ContactForm()
-        context["contact_challenge_available"] = contact_challenge_available()
-        context["RECAPTCHA_PUBLIC_KEY"] = settings.RECAPTCHA_PUBLIC_KEY
+        context.update(contact_challenge_context())
         return context
 
 
@@ -178,11 +183,23 @@ class ContactView(PublicContentMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         profile = context["profile"]
+        if context.get("native_contact_error"):
+            page_title = "Contact | Message not sent"
+        else:
+            confirmation = next(
+                (
+                    str(message)
+                    for message in messages.get_messages(self.request)
+                    if message.extra_tags == "contact-confirmation"
+                ),
+                "",
+            )
+            context["contact_confirmation"] = confirmation
+            page_title = "Contact | Message sent" if confirmation else "Contact"
         context.update(
-            page_title="Contact",
+            page_title=page_title,
             public_email=(profile.email or "").strip() if profile else "",
-            contact_challenge_available=contact_challenge_available(),
-            RECAPTCHA_PUBLIC_KEY=settings.RECAPTCHA_PUBLIC_KEY,
+            **contact_challenge_context(),
         )
         if "form" not in context:
             context["form"] = ContactForm()
@@ -195,8 +212,7 @@ class ContactView(PublicContentMixin, TemplateView):
                 "home/partials/contact_form.html",
                 {
                     "form": form,
-                    "contact_challenge_available": contact_challenge_available(),
-                    "RECAPTCHA_PUBLIC_KEY": settings.RECAPTCHA_PUBLIC_KEY,
+                    **contact_challenge_context(),
                     **feedback,
                 },
                 status=status,
@@ -204,33 +220,36 @@ class ContactView(PublicContentMixin, TemplateView):
             response["X-Contact-Fragment"] = "true"
             return response
         return self.render_to_response(
-            self.get_context_data(form=form, **feedback), status=status
+            self.get_context_data(form=form, native_contact_error=True, **feedback),
+            status=status,
         )
 
     def post(self, request, *args, **kwargs):
         form = ContactForm(request.POST)
-        if not contact_challenge_available():
+        if not contact_challenge_context()["contact_challenge_available"]:
             return self.form_response(form, status=502)
 
-        token = request.POST.get("g-recaptcha-response", "")
+        token = request.POST.get("g-recaptcha-response", "").strip()
         if not token:
             return self.form_response(
                 form, status=400, recaptcha_error="Please complete the reCAPTCHA."
             )
+        if not form.is_valid():
+            return self.form_response(form, status=400)
 
         try:
             verification = requests.post(
-                settings.RECAPTCHA_VERIFY_URL,
+                settings.RECAPTCHA_VERIFY_URL.strip(),
                 data={
-                    "secret": settings.RECAPTCHA_PRIVATE_KEY,
+                    "secret": settings.RECAPTCHA_PRIVATE_KEY.strip(),
                     "response": token,
                     "remoteip": request.META.get("REMOTE_ADDR"),
                 },
                 timeout=10,
+                allow_redirects=False,
             )
-            verification.raise_for_status()
-            result = verification.json()
-        except requests.RequestException:
+            result = verification.json() if 200 <= verification.status_code < 300 else None
+        except (requests.RequestException, ValueError):
             result = None
 
         if not isinstance(result, dict):
@@ -245,11 +264,8 @@ class ContactView(PublicContentMixin, TemplateView):
                 status=400,
                 recaptcha_error="reCAPTCHA verification failed. Please try again.",
             )
-        if not form.is_valid():
-            return self.form_response(form, status=400)
-
-        from_email = settings.DEFAULT_FROM_EMAIL
-        to_email = getattr(settings, "CONTACT_TO_EMAIL", "")
+        from_email = (settings.DEFAULT_FROM_EMAIL or "").strip()
+        to_email = (getattr(settings, "CONTACT_TO_EMAIL", "") or "").strip()
         if not from_email or not to_email:
             logger.error("Contact email delivery is not configured")
             return self.form_response(
