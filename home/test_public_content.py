@@ -133,6 +133,7 @@ class PublicContentTests(TestCase):
     )
     @patch("home.views.requests.post")
     def test_contact_delivery_uses_settings_with_public_email_present(self, verify):
+        verify.return_value.status_code = 200
         verify.return_value.json.return_value = {"success": True}
         with CaptureQueriesContext(connection) as captured:
             response = self.client.post(

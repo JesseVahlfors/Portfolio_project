@@ -23,32 +23,45 @@ if (mobileNavigation) {
 const contactSlot = document.getElementById("contact-form-slot");
 const contactRequestError = document.getElementById("contact-request-error");
 
+function isContactFragment(xhr) {
+  return xhr?.getResponseHeader?.("X-Contact-Fragment") === "true";
+}
+
 document.body.addEventListener("htmx:beforeSwap", (event) => {
-  const { target, xhr } = event.detail;
+  const { target, xhr } = event.detail ?? {};
   if (contactSlot && target === contactSlot) {
-    const isContactFragment = xhr.getResponseHeader("X-Contact-Fragment") === "true";
-    event.detail.shouldSwap = isContactFragment;
-    if (isContactFragment) {
+    const shouldSwap = isContactFragment(xhr);
+    event.detail.shouldSwap = shouldSwap;
+    if (shouldSwap) {
       event.detail.isError = false;
     }
   }
 });
 
 document.body.addEventListener("htmx:beforeRequest", (event) => {
-  if (contactSlot && event.detail.target === contactSlot) {
-    contactRequestError.textContent = "";
+  if (contactSlot && event.detail?.target === contactSlot) {
+    document.querySelectorAll("[data-contact-feedback]").forEach((feedback) => {
+      if (feedback.dataset.contactPageTitle) {
+        document.title = feedback.dataset.contactPageTitle;
+      }
+      feedback.remove();
+    });
+    if (contactRequestError) {
+      contactRequestError.textContent = "";
+    }
   }
 });
 
 document.body.addEventListener("htmx:afterRequest", (event) => {
-  const { target, xhr } = event.detail;
-  if (contactSlot && target === contactSlot && xhr.getResponseHeader("X-Contact-Fragment") !== "true") {
+  const { target, xhr } = event.detail ?? {};
+  if (contactRequestError && contactSlot && target === contactSlot && !isContactFragment(xhr)) {
     contactRequestError.textContent = "The form could not confirm what happened. Please check your connection and try again.";
+    contactRequestError.focus();
   }
 });
 
 document.body.addEventListener("htmx:afterSwap", (event) => {
-  if (contactSlot && event.detail.target === contactSlot) {
+  if (contactSlot && event.detail?.target === contactSlot) {
     contactSlot.querySelector("[data-contact-feedback]")?.focus();
     const recaptcha = contactSlot.querySelector(".g-recaptcha");
 

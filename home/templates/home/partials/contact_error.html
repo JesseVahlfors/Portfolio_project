@@ -1,0 +1,11 @@
+{% if not contact_challenge_available or recaptcha_error or email_error or form.errors %}
+  <div role="alert" tabindex="-1" data-contact-feedback {% if native_contact_error %}data-contact-page-title="Contact"{% endif %} class="rounded-lg bg-red-50 border border-red-200 p-4 text-red-800">
+    {% if not contact_challenge_available %}
+      <p>The reCAPTCHA challenge is unavailable. The form cannot send your message right now.</p>
+    {% endif %}
+    {% if recaptcha_error %}<p>{{ recaptcha_error }}</p>{% endif %}
+    {% if email_error %}<p>{{ email_error }}</p>{% endif %}
+    {% if form.errors %}<p>Check the highlighted fields and try again.</p>{% endif %}
+    {{ form.non_field_errors }}
+  </div>
+{% endif %}

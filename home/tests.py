@@ -382,9 +382,9 @@ class ProjectModelTests(BaseTestWithTempMedia):
 
 
 @override_settings(
-    RECAPTCHA_PUBLIC_KEY="synthetic-site-key",
-    RECAPTCHA_PRIVATE_KEY="synthetic-secret-key",
-    RECAPTCHA_VERIFY_URL="https://recaptcha.example.invalid/verify",
+    RECAPTCHA_PUBLIC_KEY=" synthetic-site-key ",
+    RECAPTCHA_PRIVATE_KEY=" synthetic-secret-key ",
+    RECAPTCHA_VERIFY_URL=" https://recaptcha.example.invalid/verify ",
 )
 class ContactFormTests(BaseTestWithTempMedia):
     def test_compact_challenge_is_rendered_on_both_pages_and_in_htmx_fragment(self):
@@ -410,6 +410,7 @@ class ContactFormTests(BaseTestWithTempMedia):
     )
     @patch("home.views.requests.post")
     def test_contact_form_with_valid_data(self, mock_post):
+        mock_post.return_value.status_code = 200
         mock_post.return_value.json.return_value = {"success": True}
 
         data = {
@@ -429,10 +430,7 @@ class ContactFormTests(BaseTestWithTempMedia):
         self.assertEqual(response["X-Contact-Fragment"], "true")
         self.assertFalse(response.context["form"].is_bound)
 
-    @patch("home.views.requests.post")
-    def test_contact_form_with_invalid_data(self, mock_post):
-        mock_post.return_value.json.return_value = {"success": True}
-
+    def test_contact_form_with_invalid_data(self):
         data = {
             "name": "",
             "email": "testi@testi.fi",
@@ -453,30 +451,51 @@ class ContactFormTests(BaseTestWithTempMedia):
                     self.assertNotContains(response, "<html", status_code=400)
                 else:
                     self.assertNotIn("X-Contact-Fragment", response)
-                    self.assertContains(response, "<title>Contact</title>", status_code=400)
+                    self.assertContains(
+                        response, "<title>Contact — Message not sent</title>", status_code=400
+                    )
+                    self.assertRegex(
+                        response.content.decode(), r'</h1>\s*<div role="alert"[^>]+data-contact-feedback'
+                    )
+                    self.assertContains(response, "Check the highlighted fields", count=1, status_code=400)
         self.assertEqual(mail.outbox, [])
 
     @override_settings(
-        DEFAULT_FROM_EMAIL="portfolio@test.com",
-        CONTACT_TO_EMAIL="owner@test.com",
+        DEFAULT_FROM_EMAIL=" portfolio@test.com ",
+        CONTACT_TO_EMAIL=" owner@test.com ",
     )
     @patch("home.views.requests.post")
     def test_contact_form_sends_email(self, mock_post):
+        mock_post.return_value.status_code = 200
         mock_post.return_value.json.return_value = {"success": True}
 
         data = {
             "name": "Testi Mies",
             "email": "testi@testi.fi",
             "message": "Hello there!",
-            "g-recaptcha-response": "valid-token",
+            "g-recaptcha-response": " valid-token ",
         }
 
+        failure = self.client.post(reverse("contact"), {**data, "g-recaptcha-response": ""})
+        self.assertContains(failure, "Please complete the reCAPTCHA.", status_code=400)
         response = self.client.post(reverse("contact"), data)
         self.assertRedirects(response, reverse("contact"), fetch_redirect_response=False)
         confirmation = self.client.get(response.url)
-        self.assertContains(confirmation, 'role="status"')
+        self.assertContains(confirmation, "<title>Contact — Message sent</title>")
+        self.assertRegex(confirmation.content.decode(), r'</h1>\s*<p role="status"')
         self.assertContains(confirmation, "Your message was sent")
+        self.assertNotContains(confirmation, "Please complete the reCAPTCHA.")
         self.assertNotContains(self.client.get(response.url), "Your message was sent")
+        mock_post.assert_called_once_with(
+            "https://recaptcha.example.invalid/verify",
+            data={
+                "secret": "synthetic-secret-key",
+                "response": "valid-token",
+                "remoteip": "127.0.0.1",
+            },
+            timeout=10,
+            allow_redirects=False,
+        )
 
         self.assertEqual(len(mail.outbox), 1)
 
@@ -494,26 +513,22 @@ class ContactFormTests(BaseTestWithTempMedia):
         self.assertEqual(email.to, ["owner@test.com"])
         self.assertEqual(email.reply_to, ["testi@testi.fi"])
 
-    def test_contact_form_requires_recaptcha(self):
-        data = {
-            "name": "Testi Mies",
-            "email": "testi@testi.fi",
-            "message": "Hello there!",
-        }
-
-        with self.assertNumQueries(0), patch("home.views.requests.post") as verify:
-            response = self.client.post(reverse("contact"), data, HTTP_HX_REQUEST="true")
+    @patch("home.views.requests.post")
+    def test_contact_form_requires_recaptcha(self, verify):
+        for token in ({}, {"g-recaptcha-response": " \t\r\n "}):
+            data = {**self.valid_data, **token}
+            if not token:
+                del data["g-recaptcha-response"]
+            for headers in ({}, {"HTTP_HX_REQUEST": "true"}):
+                with self.subTest(token=token, headers=headers):
+                    response = self.client.post(reverse("contact"), data, **headers)
+                    self.assertContains(response, "Please complete the reCAPTCHA.", status_code=400)
         verify.assert_not_called()
         self.assertEqual(mail.outbox, [])
 
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(
-            response.context["recaptcha_error"],
-            "Please complete the reCAPTCHA.",
-        )
-
     @patch("home.views.requests.post")
     def test_contact_form_rejects_failed_recaptcha(self, mock_post):
+        mock_post.return_value.status_code = 200
         mock_post.return_value.json.return_value = {"success": False}
 
         data = {
@@ -529,6 +544,61 @@ class ContactFormTests(BaseTestWithTempMedia):
                 self.assertContains(
                     response, "reCAPTCHA verification failed. Please try again.", status_code=400
                 )
+        self.assertEqual(mail.outbox, [])
+
+    @patch("home.views.requests.post")
+    def test_name_rejects_submitted_line_breaks_before_verification_or_delivery(self, verify):
+        for name in ("Example\rVisitor", "Example\nVisitor", "\r\nExample Visitor"):
+            for headers in ({}, {"HTTP_HX_REQUEST": "true"}):
+                with self.subTest(name=name, headers=headers):
+                    response = self.client.post(
+                        reverse("contact"), {**self.valid_data, "name": name}, **headers
+                    )
+                    self.assertContains(response, "Enter your name on a single line.", status_code=400)
+        verify.assert_not_called()
+        self.assertEqual(mail.outbox, [])
+
+    @patch("home.views.requests.post")
+    def test_invalid_verification_responses_fail_closed(self, verify):
+        for status, body, expected_status in (
+            (200, b"{", 502),
+            (200, b"[]", 502),
+            (200, b'{"success": "true"}', 400),
+            (200, b'{"success": 1}', 400),
+            (302, b'{"success": true}', 502),
+            (503, b'{"success": true}', 502),
+        ):
+            verification = requests.Response()
+            verification.status_code = status
+            verification._content = body
+            verify.return_value = verification
+            for headers in ({}, {"HTTP_HX_REQUEST": "true"}):
+                with self.subTest(status=status, body=body, headers=headers):
+                    response = self.client.post(reverse("contact"), self.valid_data, **headers)
+                    self.assertContains(response, 'role="alert"', status_code=expected_status)
+                    self.assertNotContains(response, "Your message was sent", status_code=expected_status)
+                    self.assertEqual(response.get("X-Contact-Fragment"), "true" if headers else None)
+        self.assertEqual(mail.outbox, [])
+
+    @patch("home.views.requests.post")
+    def test_blank_challenge_settings_prevent_verification(self, verify):
+        for setting in ("RECAPTCHA_PUBLIC_KEY", "RECAPTCHA_PRIVATE_KEY", "RECAPTCHA_VERIFY_URL"):
+            with self.subTest(setting=setting), self.settings(**{setting: " \t "}):
+                for headers in ({}, {"HTTP_HX_REQUEST": "true"}):
+                    response = self.client.post(reverse("contact"), self.valid_data, **headers)
+                    self.assertContains(response, "The reCAPTCHA challenge is unavailable", status_code=502)
+        verify.assert_not_called()
+        self.assertEqual(mail.outbox, [])
+
+    @patch("home.views.requests.post")
+    def test_blank_mail_settings_prevent_delivery(self, verify):
+        verify.return_value.status_code = 200
+        verify.return_value.json.return_value = {"success": True}
+        for setting in ("DEFAULT_FROM_EMAIL", "CONTACT_TO_EMAIL"):
+            with self.subTest(setting=setting), self.settings(**{setting: " \t "}):
+                for headers in ({}, {"HTTP_HX_REQUEST": "true"}):
+                    response = self.client.post(reverse("contact"), self.valid_data, **headers)
+                    self.assertContains(response, "Email is not configured", status_code=500)
         self.assertEqual(mail.outbox, [])
 
     def test_csrf_rejection_has_no_fragment_marker(self):
@@ -568,6 +638,7 @@ class ContactFormTests(BaseTestWithTempMedia):
 
     @patch("home.views.requests.post")
     def test_delivery_failure_keeps_input_and_shows_error(self, verify):
+        verify.return_value.status_code = 200
         verify.return_value.json.return_value = {"success": True}
         for outcome in (0, OSError("Synthetic service failure")):
             with self.subTest(outcome=outcome), patch(

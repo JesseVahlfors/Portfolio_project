@@ -10,11 +10,11 @@
   <section class="shell-container py-12 md:py-20">
     <div class="mx-auto max-w-lg space-y-6">
       <h1 class="font-display text-4xl font-bold md:text-5xl">Contact</h1>
-      {% for message in messages %}
-        {% if message.extra_tags == "contact-confirmation" %}
-          <p role="status" class="rounded-lg border border-green-200 bg-green-50 p-4 text-green-800">{{ message }}</p>
-        {% endif %}
-      {% endfor %}
+      {% if native_contact_error %}
+        {% include "home/partials/contact_error.html" %}
+      {% elif contact_confirmation %}
+        <p role="status" data-contact-feedback data-contact-page-title="Contact" class="rounded-lg border border-green-200 bg-green-50 p-4 text-green-800">{{ contact_confirmation }}</p>
+      {% endif %}
       <p>{{ section_copy.home_contact_intro }}</p>
       {% include "home/partials/contact_form_slot.html" %}
       {% if public_email %}
