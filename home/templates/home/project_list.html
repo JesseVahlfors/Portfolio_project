@@ -1,25 +1,19 @@
-{% extends 'base.html' %}
-{% block content %}
-<section
-    id="projects"
-    class="w-full bg-amber-50/30 pt-24 py-12 lg:py-32"
->
-<div class="w-full max-w-5xl mx-auto px-6 sm:px-8">
-    <div class="flex flex-col items-center">
-        <h1 class="text-3xl lg:text-4xl font-bold mb-6 tracking-wider">
-            {{ section_copy.projects_heading }}
-        </h1>
+{% extends "base.html" %}
 
-        <span class="h-1 w-8 rounded-xl bg-navy-blue mb-6"></span>
-        <p class="text-center font-semibold text-base sm:text-lg lg:text-xl mb-12 max-w-prose">
-        {{ section_copy.projects_intro }}
-        </p>
-        <ul class="flex flex-col gap-20">
-            {% for project in projects %} 
-                {% include "home/components/project_card.html" with project=project %} 
-            {% endfor %}
-        </ul>
+{% block content %}
+<div class="reading-page">
+  <header id="projects" class="reading-header">
+    <div class="shell-container">
+      <h1>{{ section_copy.projects_heading }}</h1>
+      <p class="reading-intro">{{ section_copy.projects_intro }}</p>
     </div>
+  </header>
+  <div class="shell-container home-section">
+    <ul class="home-projects" role="list">
+      {% for project in projects %}
+        {% include "home/components/project_card.html" with project=project heading_level=2 only %}
+      {% endfor %}
+    </ul>
+  </div>
 </div>
-</section>
 {% endblock %}

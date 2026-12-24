@@ -1,16 +1,26 @@
 const form = document.getElementById('json-form');
-const result = document.getElementById('result');
+const output = document.getElementById('parse-output');
+const result = document.querySelector('#result code');
+const parseStatus = document.getElementById('parse-status');
 const fileInput = document.getElementById('json-file');
 const textArea = document.getElementById('json-input');
 const inputWarning = document.getElementById('input-warning')
 
-// form submission 
+function showResult(message, isError) {
+    output.classList.toggle('demo-error', isError);
+    result.textContent = message;
+    output.classList.remove('hidden');
+    parseStatus.textContent = isError ? message : 'JSON parsed successfully.';
+    if (!isError) window.Prism?.highlightElement(result);
+}
+
+// form submission
 
 form.addEventListener('submit', async (e) => {
     e.preventDefault();
     
-    result.classList.add('hidden');
-    result.textContent = "Parsing...";
+    output.classList.add('hidden');
+    parseStatus.textContent = 'Parsing JSON...';
     
     const formData = new FormData();
     if (fileInput.files.length > 0) {
@@ -38,19 +48,12 @@ form.addEventListener('submit', async (e) => {
         }
 
         if (data.status === 'success') {
-            const codeBlock = document.getElementById('result');
-            codeBlock.textContent = JSON.stringify(data.data, null, 2);
-            result.classList.remove('hidden');
-            Prism.highlightElement(codeBlock);
+            showResult(JSON.stringify(data.data, null, 2), false);
         } else {
-            result.textContent = (data.message || "Unknown error");
-            result.classList.remove('hidden', 'bg-gray-100');
-            result.classList.add('bg-red-100');
+            showResult(data.message || "Unknown error", true);
         }
     } catch (error) {
-        result.textContent = `Invalid JSON: ${error.message || error}`;
-        result.classList.remove('hidden');
-        result.classList.add('bg-red-100');
+        showResult(`Invalid JSON: ${error.message || error}`, true);
     }
 });
 

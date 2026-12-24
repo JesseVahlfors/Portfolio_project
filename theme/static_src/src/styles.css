@@ -488,6 +488,64 @@
     @apply mt-6 flex flex-wrap gap-2;
   }
 
+  .demo-label {
+    @apply mb-2 block text-sm font-semibold text-warm-ink;
+  }
+
+  .demo-field,
+  .demo-secondary,
+  .demo-output {
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-recessed);
+    color: var(--ink-primary);
+  }
+
+  .demo-field {
+    @apply w-full min-w-0 min-h-11 px-3 py-2;
+  }
+
+  textarea.demo-field {
+    @apply resize-y;
+  }
+
+  .demo-secondary {
+    @apply inline-flex min-h-11 items-center px-4 py-2 text-sm font-semibold;
+    color: var(--accent-green);
+  }
+
+  .demo-secondary:hover {
+    background: var(--bg-hover);
+  }
+
+  .demo-secondary[data-moved] {
+    border-color: var(--accent-green-border);
+    background: var(--accent-green-soft);
+  }
+
+  .demo-output {
+    @apply min-w-0 p-4;
+  }
+
+  .demo-output.demo-error,
+  .demo-error {
+    border-color: var(--error-border);
+    background: var(--error-bg);
+    color: var(--error-ink);
+  }
+
+  .demo-output #result,
+  .demo-output #result code {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: 0.875rem / 1.6 var(--font-mono);
+    text-shadow: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
   .reading-links a {
     @apply inline-flex min-h-11 items-center border px-4 font-semibold;
     border-color: var(--dark-border);
