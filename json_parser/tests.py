@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from json_parser.services.json_parser import parse
-from json_parser.services.scanner import JSONDepthError, MAX_DEPTH
+from json_parser.services.scanner import JSONDepthError, JSONSyntaxError, MAX_DEPTH
 from json_parser.views import MAX_JSON_FILE_BYTES, MAX_PASTED_JSON_BYTES
 
 # Create your tests here.
@@ -35,14 +35,13 @@ class JsonParserTestCase(TestCase):
         self.assertEqual(str(context.exception), "Invalid JSON: Input is empty or contains only whitespace.")
 
     def test_only_string_input(self):
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "JSON must start with an object or array"):
             parse("string")
-        self.assertTrue("Invalid JSON: JSON must start with an object or array." in str(context.exception))
 
     def test_whitespace_only_input(self):
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Unexpected end of input") as context:
             parse("   ")
-        self.assertTrue("Invalid JSON: Input is empty or contains only whitespace." in str(context.exception))
+        self.assertEqual((context.exception.line, context.exception.column), (1, 4))
 
     def test_nested_objects(self):
         json_string = '{"a": {"b": {"c": {"d": {"e": "value"}}}}}'
@@ -58,27 +57,23 @@ class JsonParserTestCase(TestCase):
 
     def test_missing_comma(self):
         json_string = '{"key1": "value1" "key2": "value2"}'
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "after the object value"):
             parse(json_string)
-        self.assertTrue("Invalid JSON: Expected ',' or '}', but found something else. at line 1 and index 4, token type: string." in str(context.exception))
 
     def test_extra_characters(self):
         json_string = '{"object": "value"} "extra value"'
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Unexpected content after the closing"):
             parse(json_string)
-        self.assertTrue("Invalid JSON: Extra value after close at line 1, token type: string." in str(context.exception))
 
     def test_numbers_for_leading_zeros(self):
         json_string = '{"Numbers cannot have leading zeroes": 013}'
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Leading zeros in number"):
             parse(json_string)
-        self.assertTrue("Invalid JSON: Leading zeros in number at line 1." in str(context.exception))
 
     def test_illegal_backslash(self):
         json_string = r'["Illegal backslash escape: \x15"]'
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Invalid string escape"):
             parse(json_string)
-        self.assertTrue("Invalid JSON: Illegal backslash escape x at line 1." in str(context.exception))
 
     def test_deeply_nested_arrays(self):
         json_string = "[" * (MAX_DEPTH + 1) + '"Too deep"' + "]" * (MAX_DEPTH + 1)
@@ -100,9 +95,8 @@ class JsonParserTestCase(TestCase):
 
     def test_tab_character_in_string(self):
         json_string = r'["	tab	character	in	string	"]'
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Unescaped control character in string"):
             parse(json_string)
-        self.assertTrue("Invalid JSON: Control character '\\t' at line 1." in str(context.exception))
 
     def test_exponential_notation(self):
         json_string = '[1.0e+10, 1e00, 2e+00, 2e-00]'
@@ -120,9 +114,8 @@ class JsonParserTestCase(TestCase):
 
     def test_control_character_in_string(self):
         json_string = '["This is a test\u0001string"]'
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Unescaped control character in string"):
             parse(json_string)
-        self.assertTrue("Invalid JSON: Control character '\\x01' at line 1." in str(context.exception))
 
     # Test cases for Coding challenges test json
     def read_file(self, file):
@@ -144,10 +137,8 @@ class JsonParserTestCase(TestCase):
     def test_json_parser_step2_invalid(self):
         file = "json_parser/tests/step2/invalid.json"
         json_string = self.read_file(file)
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Unexpected trailing comma"):
             parse(json_string)
-            print("This is the output: ", parse(json_string))
-        self.assertTrue("Invalid JSON: Unexpected trailing comma" in str(context.exception))
 
     def test_json_parser_step2_valid(self):
         file = "json_parser/tests/step2/valid.json"
@@ -157,9 +148,8 @@ class JsonParserTestCase(TestCase):
     def test_json_parser_step2_invalid2(self):
         file = "json_parser/tests/step2/invalid2.json"
         json_string = self.read_file(file)
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Expected a quoted key or a valid JSON value"):
             parse(json_string)
-        self.assertTrue("Unexpected keyword: key2 at line 3." in str(context.exception))
 
     def test_json_parser_step2_valid2(self):
         file = "json_parser/tests/step2/valid2.json"
@@ -169,9 +159,8 @@ class JsonParserTestCase(TestCase):
     def test_json_parser_step3_invalid(self):
         file = "json_parser/tests/step3/invalid.json"
         json_string = self.read_file(file)
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Expected a quoted key or a valid JSON value"):
             parse(json_string)
-        self.assertTrue("Unexpected keyword: False at line 3. Keywords must be 'true', 'false', or 'null'" in str(context.exception))
 
     def test_json_parser_step3_valid(self):
         file = "json_parser/tests/step3/valid.json"
@@ -187,9 +176,8 @@ class JsonParserTestCase(TestCase):
     def test_json_parser_step4_invalid(self):
         file = "json_parser/tests/step4/invalid.json"
         json_string = self.read_file(file)
-        with self.assertRaises(Exception) as context:
+        with self.assertRaisesRegex(JSONSyntaxError, "Unexpected character"):
             parse(json_string)
-        self.assertTrue("Unexpected character: ' at line 7." in str(context.exception))
 
     def test_json_parser_step4_valid(self):
         file = "json_parser/tests/step4/valid.json"
@@ -324,6 +312,20 @@ def test_parse_rejects_unusable_file(client, parse_url, name, content, message):
     assert response.json() == {"status": "error", "message": message}
 
 
+@pytest.mark.parametrize(
+    "raw_json, message",
+    [
+        ("", "Please paste JSON or upload a .json file."),
+        ("\u00a0", "Unable to parse the JSON input."),
+    ],
+)
+def test_parse_keeps_existing_empty_input_responses(client, parse_url, raw_json, message):
+    response = client.post(parse_url, {"json_input": raw_json})
+
+    assert response.status_code == 400
+    assert response.json() == {"status": "error", "message": message}
+
+
 def test_parse_returns_depth_error(client, parse_url):
     raw_json = "[" * (MAX_DEPTH + 1) + "]" * (MAX_DEPTH + 1)
 
@@ -333,9 +335,58 @@ def test_parse_returns_depth_error(client, parse_url):
     assert response.json() == {"status": "error", "message": "JSON nesting is too deep (max 20 levels)."}
 
 
-@pytest.mark.parametrize("raw_json", ["[privateKeyword]", "[1 2]", '{"x":', "[1e999]"])
-def test_parse_errors_do_not_expose_diagnostics(client, parse_url, raw_json):
+@pytest.mark.parametrize(
+    "raw_json, location, reason",
+    [
+        ("[\n privateKeyword\n]", "line 2, column 2", "Expected a quoted key or a valid JSON value"),
+        ('{\n  "é": 1 "privateKey": 2\n}', "line 2, column 10", "Expected ',' or '}' after the object value"),
+        ('{\r\n  "privateKey":\r\n', "line 3, column 1", "Unexpected end of input"),
+        ("[1,\n]", "line 1, column 3", "Unexpected trailing comma"),
+        (r'["privateText\q"]', "line 1, column 15", "Invalid string escape"),
+        ('["privateText" §]', "line 1, column 16", "Unexpected character"),
+    ],
+)
+def test_parse_returns_only_controlled_syntax_diagnostics(client, parse_url, raw_json, location, reason):
     response = client.post(parse_url, {"json_input": raw_json})
+
+    assert response.status_code == 400
+    assert response.json() == {"status": "error", "message": f"Invalid JSON at {location}. {reason}."}
+
+
+@pytest.mark.parametrize(
+    "raw_json, location, reason",
+    [
+        ("[²]", "line 1, column 2", "Unexpected character"),
+        ("[1²]", "line 1, column 3", "Unexpected character"),
+        ("[1e²]", "line 1, column 4", "Expected a digit in the exponent"),
+        ("  \n  ", "line 2, column 3", "Unexpected end of input"),
+    ],
+)
+def test_parse_reports_numeric_and_whitespace_errors_then_accepts_valid_json(client, parse_url, raw_json, location, reason):
+    error = client.post(parse_url, {"json_input": raw_json})
+
+    assert error.status_code == 400
+    assert error.json() == {"status": "error", "message": f"Invalid JSON at {location}. {reason}."}
+
+    success = client.post(parse_url, {"json_input": "[0, -3, 12.5, -4.2e+2]"})
+
+    assert success.status_code == 200
+    assert success.json() == {"status": "success", "data": [0, -3, 12.5, -420.0]}
+
+
+def test_parse_reports_syntax_location_for_uploaded_json(client, parse_url):
+    upload = SimpleUploadedFile("test.json", b"[1,\r 2 3]")
+    response = client.post(parse_url, {"json_file": upload})
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "status": "error",
+        "message": "Invalid JSON at line 2, column 4. Expected ',' or ']' after the array item.",
+    }
+
+
+def test_parse_sanitizes_nonfinite_result(client, parse_url):
+    response = client.post(parse_url, {"json_input": "[1e999]"})
 
     assert response.status_code == 400
     assert response.json() == {"status": "error", "message": "Unable to parse the JSON input."}

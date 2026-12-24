@@ -5,7 +5,7 @@ from django.views.generic import TemplateView, View
 from home.public_context import PublicContentMixin
 
 from .services import parse
-from .services.scanner import MAX_DEPTH, JSONDepthError
+from .services.scanner import MAX_DEPTH, JSONDepthError, JSONSyntaxError
 
 MAX_PASTED_JSON_BYTES = 512 * 1024
 MAX_JSON_FILE_BYTES = 512 * 1024
@@ -52,5 +52,7 @@ class ParseJSONAjaxView(View):
             return bad_request("JSON files must use UTF-8 encoding.")
         except JSONDepthError:
             return bad_request(f"JSON nesting is too deep (max {MAX_DEPTH} levels).")
+        except JSONSyntaxError as error:
+            return bad_request(f"Invalid JSON at line {error.line}, column {error.column}. {error.reason}.")
         except Exception:
             return bad_request("Unable to parse the JSON input.")
