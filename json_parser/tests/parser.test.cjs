@@ -7,6 +7,7 @@ const { runInNewContext } = require("node:vm");
 const script = readFileSync(path.join(__dirname, "../static/json_parser/js/parser.js"), "utf8");
 
 test("renders a parse error, then clears its styling and status on success", async () => {
+  const diagnostic = "Invalid JSON at line 2, column 2. Expected a quoted key or a valid JSON value.";
   const classes = new Set(["demo-output", "hidden"]);
   const output = {
     classList: {
@@ -28,9 +29,9 @@ test("renders a parse error, then clears its styling and status on success", asy
     "parse-output": output,
     "parse-status": status,
     "json-file": { files: [] },
-    "json-input": { value: "{bad}" },
+    "json-input": { value: "{\n privateKeyword\n}" },
   };
-  let response = { status: "error", message: "Invalid JSON" };
+  let response = { status: "error", message: diagnostic };
   runInNewContext(script, {
     document: {
       getElementById: id => elements[id],
@@ -47,8 +48,8 @@ test("renders a parse error, then clears its styling and status on success", asy
   await submit(event);
   assert.equal(classes.has("hidden"), false);
   assert.equal(classes.has("demo-error"), true);
-  assert.equal(status.textContent, "Invalid JSON");
-  assert.equal(result.textContent, "Invalid JSON");
+  assert.equal(status.textContent, diagnostic);
+  assert.equal(result.textContent, diagnostic);
 
   elements["json-input"].value = '{"example":true}';
   response = { status: "success", data: { example: true } };

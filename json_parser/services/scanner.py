@@ -8,6 +8,16 @@ class JSONDepthError(ValueError):
     """The input exceeds the JSON container nesting limit."""
 
 
+class JSONSyntaxError(ValueError):
+    """An expected syntax failure with a controlled reason and source location."""
+
+    def __init__(self, reason: str, line: int, column: int):
+        super().__init__(reason)
+        self.reason = reason
+        self.line = line
+        self.column = column
+
+
 class TokenType(StrEnum): 
     STRING = auto()
     NUMBER = auto()
@@ -22,9 +32,10 @@ class TokenType(StrEnum):
     EOF = auto()
 
 class Token:
-    def __init__(self, token_type: TokenType, value: Any):
+    def __init__(self, token_type: TokenType, value: Any, offset: int = 0):
         self.token_type = token_type
         self.value = value
+        self.offset = offset
     
     def __str__(self):
         return f"{self.token_type}: {self.value}"
@@ -57,31 +68,39 @@ class Scanner:
         if not self.is_at_end(): 
             first_char = self.json_string[0]
             if first_char != '{' and first_char != '[':
-                raise Exception("Invalid JSON: JSON must start with an object or array.")
+                raise self.syntax_error("JSON must start with an object or array", 0)
             
         while not self.is_at_end():
             self.start = self.current_position
             self.scan_token()
-        self.tokens.append(Token(TokenType.EOF, None))
+        self.tokens.append(Token(TokenType.EOF, None, self.current_position))
         self.current_position = 0
         return self.tokens
 
     def is_at_end(self) -> bool:
         return self.current_position >= len(self.json_string)
+
+    def syntax_error(self, reason: str, offset: int) -> JSONSyntaxError:
+        # Count source characters, treating CRLF and lone CR as line breaks.
+        prefix = self.json_string[:offset].replace('\r\n', '\n').replace('\r', '\n')
+        return JSONSyntaxError(reason, prefix.count('\n') + 1, len(prefix) - prefix.rfind('\n'))
+
+    def add_token(self, token_type: TokenType, value: Any):
+        self.tokens.append(Token(token_type, value, self.start))
     
     def scan_token(self):
         char = self.advance()
         match char:
             case '{':
-                self.tokens.append(Token(TokenType.LBRACE, char))
+                self.add_token(TokenType.LBRACE, char)
             case '}':
-                self.tokens.append(Token(TokenType.RBRACE, char))
+                self.add_token(TokenType.RBRACE, char)
             case '[':
-                self.tokens.append(Token(TokenType.LBRACKET, char))
+                self.add_token(TokenType.LBRACKET, char)
             case ']':
-                self.tokens.append(Token(TokenType.RBRACKET, char))
+                self.add_token(TokenType.RBRACKET, char)
             case ':':
-                self.tokens.append(Token(TokenType.COLON, char))
+                self.add_token(TokenType.COLON, char)
             case ' ' | '\r' | '\t':
                 pass
             case '\n':
@@ -89,16 +108,14 @@ class Scanner:
             case '"':
                 self.add_string()
             case ',':
-                self.tokens.append(Token(TokenType.COMMA, char))
-            case ' ':
-                pass
+                self.add_token(TokenType.COMMA, char)
             case _:
                 if char.isdigit() or char == '-':
                     self.add_number()
                 elif char.isalpha():
                     self.add_keyword()
                 else:
-                    raise Exception(f"Invalid JSON: Unexpected character: {char} at line {self.line}.")
+                    raise self.syntax_error("Unexpected character", self.start)
 
              
     def advance(self) -> str:
@@ -112,20 +129,21 @@ class Scanner:
             if self.peek() == '\\':
                 self.advance()
                 if self.is_at_end():
-                    raise Exception("Invalid JSON: Unexpected end of input in string.")
+                    raise self.syntax_error("Unterminated string", self.current_position)
                 escape_char = self.advance()
                 if escape_char not in ('"', '\\', '/', 'b', 'f', 'n', 'r', 't', 'u'):
-                    raise Exception(f"Invalid JSON: Illegal backslash escape {escape_char} at line {self.line}.")
+                    raise self.syntax_error("Invalid string escape", self.current_position - 1)
                 if escape_char == 'u':
+                    escape_start = self.current_position
                     hex_digits = ""
                     for _ in range(4):
                         if self.is_at_end() or not self.peek().isalnum():
-                            raise Exception("Invalid JSON: Invalid unicode escape sequence.")
+                            raise self.syntax_error("Invalid Unicode escape", self.current_position)
                         hex_digits += self.advance()
                     try:
                         value.append(chr(int(hex_digits, 16)))
                     except ValueError:
-                        raise Exception("Invalid JSON: Invalid unicode escape sequence.")
+                        raise self.syntax_error("Invalid Unicode escape", escape_start) from None
                 else:
                     escape_map = {
                         '"': '"',
@@ -142,16 +160,16 @@ class Scanner:
                 char = self.advance()
 
                 if ord(char) < 0x20:
-                    raise Exception(f"Invalid JSON: Control character {repr(char)} at line {self.line}.")
+                    raise self.syntax_error("Unescaped control character in string", self.current_position - 1)
                 
                 value.append(char)
 
 
         if self.is_at_end():
-            raise Exception("Invalid JSON: Unexpected end of input in string.")
+            raise self.syntax_error("Unterminated string", self.current_position)
             
         self.advance() # consume closing quote
-        self.tokens.append(Token(TokenType.STRING, ''.join(value)))
+        self.add_token(TokenType.STRING, ''.join(value))
      
     def add_number(self):
         value = []
@@ -160,13 +178,13 @@ class Scanner:
         # negative sign
         if value[0] == '-':
             if self.is_at_end() or not self.peek().isdigit():
-                raise Exception(f"Invalid JSON: Unexpected character after '-' at line {self.line}.")
+                raise self.syntax_error("Expected a digit after the minus sign", self.current_position)
             value.append(self.advance())
 
         # leading zero check
         if value[-1] == '0':
             if not self.is_at_end() and self.peek().isdigit():
-                raise Exception(f"Invalid JSON: Leading zeros in number at line {self.line}.")
+                raise self.syntax_error("Leading zeros in number", self.current_position)
 
         # integer part
         while not self.is_at_end() and self.peek().isdigit():
@@ -176,7 +194,7 @@ class Scanner:
         if not self.is_at_end() and self.peek() == '.':
             value.append(self.advance())
             if self.is_at_end() or not self.peek().isdigit():
-                raise Exception(f"Invalid JSON: Unexpected character after '.' at line {self.line}.")
+                raise self.syntax_error("Expected a digit after the decimal point", self.current_position)
             while not self.is_at_end() and self.peek().isdigit():
                 value.append(self.advance())
 
@@ -186,11 +204,11 @@ class Scanner:
             if not self.is_at_end() and self.peek() in ('+', '-'):
                 value.append(self.advance())
             if self.is_at_end() or not self.peek().isdigit():
-                raise Exception(f"Invalid JSON: Unexpected character after exponent at line {self.line}.")
+                raise self.syntax_error("Expected a digit in the exponent", self.current_position)
             while not self.is_at_end() and self.peek().isdigit():
                 value.append(self.advance())
 
-        self.tokens.append(Token(TokenType.NUMBER, ''.join(value)))
+        self.add_token(TokenType.NUMBER, ''.join(value))
        
     
     def add_keyword(self):
@@ -203,9 +221,9 @@ class Scanner:
         keywords = {"true": True, "false": False, "null": None}    
         if value in keywords:
             token_type = TokenType.BOOLEAN if value in ("true", "false") else TokenType.NULL
-            self.tokens.append(Token(token_type, keywords[value]))
+            self.add_token(token_type, keywords[value])
         else:
-            raise Exception(f"Invalid JSON: Unexpected keyword: {value} at line {self.line}. Keywords must be 'true', 'false', or 'null'.")
+            raise self.syntax_error("Expected a quoted key or a valid JSON value", self.start)
         
 
     def peek(self) -> str:

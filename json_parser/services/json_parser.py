@@ -1,4 +1,4 @@
-from typing import Any, Dict, Union, List
+from typing import Dict, Union, List, NoReturn
 from .scanner import Scanner, Token, TokenType
 
 JSONValue = Union[str, int, float, bool, None, 'JSONObject', 'JSONArray']
@@ -21,8 +21,8 @@ def parse(json_string: str) -> JSONValue:
         obj = {}
         consume(scanner, TokenType.LBRACE)
         while scanner.tokens[scanner.current_position].token_type != TokenType.RBRACE:
-            key = consume(scanner, TokenType.STRING).value
-            consume(scanner, TokenType.COLON)
+            key = consume(scanner, TokenType.STRING, "Expected a quoted object key").value
+            consume(scanner, TokenType.COLON, "Expected ':' after the object key")
             value = parse_value(scanner)
             obj[key] = value
 
@@ -31,11 +31,11 @@ def parse(json_string: str) -> JSONValue:
             if next_token == TokenType.COMMA:
                 consume(scanner, TokenType.COMMA)
                 if scanner.tokens[scanner.current_position].token_type == TokenType.RBRACE:
-                    return error(scanner.tokens[scanner.current_position], "Unexpected trailing comma")
+                    error(tokens[scanner.current_position - 1], "Unexpected trailing comma")
             elif next_token == TokenType.RBRACE:
                 break
             else:
-                return error(scanner.tokens[scanner.current_position], "Expected ',' or '}', but found something else.")
+                error(tokens[scanner.current_position], "Expected ',' or '}' after the object value")
            
         consume(scanner, TokenType.RBRACE)
         scanner.decrease_depth()
@@ -51,33 +51,27 @@ def parse(json_string: str) -> JSONValue:
             if scanner.tokens[scanner.current_position].token_type == TokenType.COMMA:
                 consume(scanner, TokenType.COMMA)
                 if scanner.tokens[scanner.current_position].token_type == TokenType.RBRACKET:
-                    return error(scanner.tokens[scanner.current_position], "Unexpected trailing comma")
+                    error(tokens[scanner.current_position - 1], "Unexpected trailing comma")
             elif scanner.tokens[scanner.current_position].token_type != TokenType.RBRACKET:
-                return error(scanner.tokens[scanner.current_position], "Expected ',' or ']', but found something else.")
+                error(tokens[scanner.current_position], "Expected ',' or ']' after the array item")
         consume(scanner, TokenType.RBRACKET)
         scanner.decrease_depth()
         return arr
 
-    def consume(scanner: Scanner, token_type: TokenType) -> Token:
-        if scanner.current_position >= len(scanner.tokens):
-            return error(None, "Unexpected end of input")
-        if scanner.tokens[scanner.current_position].token_type == token_type:
-            token = scanner.tokens[scanner.current_position]
-            scanner.current_position += 1
-            return token
-        else:
-            return error(scanner.tokens[scanner.current_position], f"Expected {token_type}")
+    def consume(scanner: Scanner, token_type: TokenType, message: str = "Unexpected token") -> Token:
+        token = tokens[scanner.current_position]
+        if token.token_type != token_type:
+            error(token, message)
+        scanner.current_position += 1
+        return token
 
-    def error(token: Token, message: str) -> None:
-        if token is None or token.token_type == TokenType.EOF:
-            raise Exception(f"Invalid JSON: Unexpected end of input at line {scanner.line}.")
-        raise Exception(f"Invalid JSON: {message} at line {scanner.line} and index {scanner.current_position}, token type: {token.token_type}.")
+    def error(token: Token, message: str) -> NoReturn:
+        if token.token_type == TokenType.EOF:
+            message = "Unexpected end of input"
+        raise scanner.syntax_error(message, token.offset)
     
 
     def parse_value(scanner: Scanner) -> JSONValue:
-        if scanner.current_position >= len(scanner.tokens):
-            return error(None, "Unexpected end of input")
-        
         token = scanner.tokens[scanner.current_position]
         match token.token_type:
             case TokenType.LBRACE:
@@ -98,16 +92,12 @@ def parse(json_string: str) -> JSONValue:
             case TokenType.NULL:
                 return consume(scanner, TokenType.NULL).value
             case _:
-                return error(token, f"Unexpected input.")
+                error(token, "Expected a JSON value")
             
     result = parse_value(scanner)
 
-    if scanner.current_position < len(scanner.tokens) - 1: #check for extra tokens after main object/array closed
-        extra_token = scanner.tokens[scanner.current_position]
-        raise Exception(f"Invalid JSON: Extra value after close at line {scanner.line}, token type: {extra_token.token_type}.")
-    
-    if isinstance(result, str) and result.startswith("Invalid JSON"):
-        return result
+    if scanner.current_position < len(tokens) - 1:
+        error(tokens[scanner.current_position], "Unexpected content after the closing bracket or brace")
             
     return result
 
