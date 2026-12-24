@@ -163,8 +163,8 @@ class PublicContentTests(TestCase):
             self.assertContains(
                 response, '<span class="underline font-semibold">Example Author</span>'
             )
-            self.assertContains(response, 'href="https://www.rammaheshwari.com/"')
-            self.assertContains(response, "Dopefolio")
+            self.assertNotContains(response, 'href="https://www.rammaheshwari.com/"')
+            self.assertNotContains(response, "Dopefolio")
             if url == reverse("home/main_page"):
                 self.assertContains(response, "Python")
             self.assert_shared_reads(captured, expected=1)

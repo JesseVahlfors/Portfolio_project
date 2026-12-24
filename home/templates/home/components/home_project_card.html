@@ -1,0 +1,21 @@
+<li class="home-card home-project{% if lead %} home-project-lead{% endif %}">
+  <div class="home-project-copy home-card-padding">
+    <h3 class="home-card-heading">{{ project.title }}</h3>
+    {% if project.list_summary %}<p>{{ project.list_summary }}</p>{% endif %}
+    {% with tags=project.skill_tags %}
+      {% if tags %}
+        <ul class="home-tags" role="list">
+          {% for tag in tags %}<li>{{ tag }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    {% endwith %}
+    <a class="home-link self-start" href="{{ project.get_absolute_url }}">Project details<span class="sr-only"> for {{ project.title }}</span></a>
+  </div>
+  {% if project.image %}
+    <img class="home-project-media" src="{{ project.image.url }}" alt="" loading="lazy" decoding="async">
+  {% elif lead and project.slug == "job-application-tracker" %}
+    <div class="home-project-diagram">
+      {% include "home/partials/project_diagram.html" with diagram="architecture" only %}
+    </div>
+  {% endif %}
+</li>

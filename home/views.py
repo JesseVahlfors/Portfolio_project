@@ -51,9 +51,14 @@ class MainView(PublicContentMixin, TemplateView):
             context["skills"] = [
                 skill.strip() for skill in (profile.skills or "").split(",") if skill.strip()
             ]
-        context["projects"] = Project.objects.filter(is_featured=True).order_by(
-            "-date_completed", "-pk"
-        )[:3]
+        projects = list(
+            Project.objects.filter(is_featured=True).order_by("-date_completed", "-pk")[:3]
+        )
+        context["projects"] = projects
+        context["tracker"] = next(
+            (project for project in projects if project.slug == "job-application-tracker"),
+            None,
+        )
         context["is_main_page"] = True
         context["form"] = ContactForm()
         context["contact_challenge_available"] = contact_challenge_available()
@@ -145,9 +150,7 @@ class ProjectDetailView(PublicContentMixin, DetailView):
         context["meta_description"] = description
         context["is_main_page"] = False
 
-        context["skills"] = [
-            skill.strip() for skill in (project.skills or "").split(",") if skill.strip()
-        ]
+        context["skills"] = project.skill_tags
         return context
 
     def get_object(self):
