@@ -184,7 +184,7 @@ class ContactView(PublicContentMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         profile = context["profile"]
         if context.get("native_contact_error"):
-            page_title = "Contact — Message not sent"
+            page_title = "Contact | Message not sent"
         else:
             confirmation = next(
                 (
@@ -195,7 +195,7 @@ class ContactView(PublicContentMixin, TemplateView):
                 "",
             )
             context["contact_confirmation"] = confirmation
-            page_title = "Contact — Message sent" if confirmation else "Contact"
+            page_title = "Contact | Message sent" if confirmation else "Contact"
         context.update(
             page_title=page_title,
             public_email=(profile.email or "").strip() if profile else "",

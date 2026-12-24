@@ -452,7 +452,7 @@ class ContactFormTests(BaseTestWithTempMedia):
                 else:
                     self.assertNotIn("X-Contact-Fragment", response)
                     self.assertContains(
-                        response, "<title>Contact — Message not sent</title>", status_code=400
+                        response, "<title>Contact | Message not sent</title>", status_code=400
                     )
                     self.assertRegex(
                         response.content.decode(), r'</h1>\s*<div role="alert"[^>]+data-contact-feedback'
@@ -481,7 +481,7 @@ class ContactFormTests(BaseTestWithTempMedia):
         response = self.client.post(reverse("contact"), data)
         self.assertRedirects(response, reverse("contact"), fetch_redirect_response=False)
         confirmation = self.client.get(response.url)
-        self.assertContains(confirmation, "<title>Contact — Message sent</title>")
+        self.assertContains(confirmation, "<title>Contact | Message sent</title>")
         self.assertRegex(confirmation.content.decode(), r'</h1>\s*<p role="status"')
         self.assertContains(confirmation, "Your message was sent")
         self.assertNotContains(confirmation, "Please complete the reCAPTCHA.")
