@@ -1,52 +1,48 @@
 {% extends 'base.html' %}
+{% load static %}
+
+{% block scripts %}
+  {% if workflow_sections %}<script src="{% static 'js/reading-contents.js' %}" defer></script>{% endif %}
+{% endblock %}
 
 {% block content %}
-<article class="bg-amber-50/40 px-4 py-12 md:px-8 md:py-20">
-  <div class="mx-auto max-w-6xl min-w-0 space-y-10">
-    <header class="text-center">
-      <h1 class="text-4xl font-bold lg:text-6xl">AI Workflows</h1>
+<article class="reading-page">
+  <header class="reading-header">
+    <div class="shell-container">
+      <h1>AI Workflows</h1>
       {% if content_updated_at %}
-        <p class="mt-4 text-sm text-slate-700">Last updated
+        <p class="reading-meta">Last updated
           <time datetime="{{ content_updated_at|date:'c' }}">{{ content_updated_at|date:'F j, Y' }}</time>
         </p>
       {% endif %}
-    </header>
-    {% if workflow_sections %}
-      <nav aria-label="Workflow sections" class="mx-auto max-w-3xl rounded-xl border border-amber-100 bg-white p-5">
-        <p class="mb-3 font-semibold">On this page</p>
-        <ul class="space-y-2">
-          {% for section in workflow_sections %}
-            <li {% if section.heading_level == 3 %}class="pl-5"{% endif %}>
-              <a class="text-navy-blue underline break-words" href="#{{ section.anchor }}">{{ section.heading_text }}</a>
-            </li>
-          {% endfor %}
-        </ul>
-      </nav>
-    {% endif %}
-    <div class="space-y-8 rounded-2xl bg-white p-4 shadow-lg shadow-amber-600/10 md:p-10">
+    </div>
+  </header>
+  <div class="shell-container reading-layout{% if workflow_sections %} reading-layout-with-contents{% endif %}">
+    {% include 'home/components/reading_contents.html' with sections=workflow_sections label='Workflow sections' only %}
+    <div class="reading-body">
       {% for block in workflow_blocks %}
         {% if block.block_type == 'heading' %}
           {% if block.heading_level == 2 %}
-            <h2 id="{{ block.anchor }}" tabindex="-1" class="scroll-mt-32 mx-auto max-w-3xl break-words text-2xl font-bold">{{ block.heading_text }}</h2>
+            <h2 id="{{ block.anchor }}" tabindex="-1" class="reading-prose reading-heading">{{ block.heading_text }}</h2>
           {% else %}
-            <h3 id="{{ block.anchor }}" tabindex="-1" class="scroll-mt-32 mx-auto max-w-3xl break-words text-xl font-bold">{{ block.heading_text }}</h3>
+            <h3 id="{{ block.anchor }}" tabindex="-1" class="reading-prose reading-subheading">{{ block.heading_text }}</h3>
           {% endif %}
         {% elif block.block_type == 'markdown' %}
-          <div class="markdown-content mx-auto max-w-3xl min-w-0 overflow-x-auto break-words space-y-4 text-lg">{{ block.rendered_body }}</div>
+          <div class="reading-prose markdown-content">{{ block.rendered_body }}</div>
         {% elif block.block_type == 'image' %}
           {% if block.image_layout == 'paired' %}
             <div class="grid grid-cols-1 items-start gap-6 md:grid-cols-2">
               {% include 'home/components/workflow_figure.html' %}
-              <div class="markdown-content min-w-0 overflow-x-auto break-words space-y-4 text-lg">{{ block.rendered_body }}</div>
+              <div class="markdown-content min-w-0">{{ block.rendered_body }}</div>
             </div>
           {% elif block.image_layout == 'wide' %}
-            <div class="w-full">{% include 'home/components/workflow_figure.html' %}</div>
+            <div>{% include 'home/components/workflow_figure.html' %}</div>
           {% else %}
-            <div class="mx-auto max-w-3xl">{% include 'home/components/workflow_figure.html' %}</div>
+            <div class="reading-prose">{% include 'home/components/workflow_figure.html' %}</div>
           {% endif %}
         {% endif %}
       {% empty %}
-        <p class="text-center">No workflow content has been published yet.</p>
+        <p class="reading-prose">No workflow content has been published yet.</p>
       {% endfor %}
     </div>
   </div>

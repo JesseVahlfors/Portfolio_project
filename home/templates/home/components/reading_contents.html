@@ -1,0 +1,13 @@
+{% if sections %}
+  <nav class="reading-sidebar" aria-label="{{ label }}" data-reading-sidebar>
+    <p class="reading-contents-title">On this page</p>
+    {% include 'home/components/reading_section_links.html' %}
+  </nav>
+
+  <details class="reading-jump">
+    <summary class="reading-contents-title">Jump to section</summary>
+    <nav aria-label="{{ label }}">
+      {% include 'home/components/reading_section_links.html' %}
+    </nav>
+  </details>
+{% endif %}

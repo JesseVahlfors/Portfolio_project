@@ -225,7 +225,7 @@ def test_staff_saves_markdown_and_seo_on_existing_legacy_demo(
     html = detail.content.decode()
     assert "<title>Edited SEO title</title>" in html
     assert 'content="Edited SEO description"' in html
-    assert "<h2>Edited overview</h2>" in html
+    assert '<h2 id="project-section-edited-overview" tabindex="-1">Edited overview</h2>' in html
     assert "<strong>Markdown</strong>" in html
     assert f'href="{demo_path}"' in html
     demo = public.get(demo_path)
