@@ -1,5 +1,7 @@
 {% extends 'base.html' %} {% load static markdown_tags %} {% block scripts %}
+{% if contact_challenge_available %}
 <script src="https://www.google.com/recaptcha/api.js" defer></script>
+{% endif %}
 {% endblock %} {% block content %}
 
 <!-- Hero -->
@@ -239,8 +241,8 @@
         {{ section_copy.home_contact_intro }}
       </p>
 
-      <div id="contact-form-slot" class="w-full mt-8">
-        {% include "home/partials/contact_form.html" %}
+      <div class="w-full mt-8">
+        {% include "home/partials/contact_form_slot.html" %}
       </div>
 
       {% if public_email %}

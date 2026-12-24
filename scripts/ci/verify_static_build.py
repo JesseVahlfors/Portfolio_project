@@ -126,23 +126,27 @@ def verify_proxied_requests():
         }
         response = client.post(
             "/contact/", contact_data, HTTP_X_FORWARDED_PROTO="https",
-            HTTP_ORIGIN="https://untrusted.example.invalid",
+            HTTP_ORIGIN="https://untrusted.example.invalid", HTTP_HX_REQUEST="true",
         )
         assert response.status_code == 403, response.status_code
+        assert "X-Contact-Fragment" not in response
 
         with patch("home.views.requests.post") as verify_recaptcha:
             verify_recaptcha.return_value.json.return_value = {"success": True}
             response = client.post(
                 "/contact/", contact_data, HTTP_X_FORWARDED_PROTO="https",
-                HTTP_ORIGIN=f"https://{CANONICAL_HOST}",
+                HTTP_ORIGIN=f"https://{CANONICAL_HOST}", HTTP_HX_REQUEST="true",
             )
             assert response.status_code == 200, response.status_code
+            assert response["X-Contact-Fragment"] == "true"
             # A different allowed host also exercises the CSRF trusted origin list.
             response = client.post(
                 "/contact/", contact_data, HTTP_X_FORWARDED_PROTO="https",
                 HTTP_ORIGIN=f"https://{CANONICAL_HOST}", HTTP_HOST=RENDER_HOST,
+                HTTP_HX_REQUEST="true",
             )
             assert response.status_code == 200, response.status_code
+            assert response["X-Contact-Fragment"] == "true"
             assert len(mail.outbox) == 2, len(mail.outbox)
 
         # Exercise the admin form, session and CSRF middleware without a database.

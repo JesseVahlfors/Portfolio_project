@@ -2,11 +2,14 @@ import logging
 
 import requests
 from django.conf import settings
+from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage
 from django.http import HttpResponse
-from django.shortcuts import get_object_or_404, render
-from django.views.decorators.http import require_POST, require_safe
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
 from django.views.generic import DetailView, ListView, TemplateView
 
 from .forms import ContactForm
@@ -20,6 +23,16 @@ from .public_context import PublicContentMixin
 from .workflow_images import workflow_image_storage
 
 logger = logging.getLogger(__name__)
+
+CONTACT_SUCCESS = "Thanks! Your message was sent. I’ll get back to you."
+
+
+def contact_challenge_available():
+    return bool(
+        settings.RECAPTCHA_PUBLIC_KEY
+        and settings.RECAPTCHA_PRIVATE_KEY
+        and settings.RECAPTCHA_VERIFY_URL
+    )
 
 
 class MainView(PublicContentMixin, TemplateView):
@@ -43,6 +56,7 @@ class MainView(PublicContentMixin, TemplateView):
         )[:3]
         context["is_main_page"] = True
         context["form"] = ContactForm()
+        context["contact_challenge_available"] = contact_challenge_available()
         context["RECAPTCHA_PUBLIC_KEY"] = settings.RECAPTCHA_PUBLIC_KEY
         return context
 
@@ -150,107 +164,112 @@ def robots_txt(request):
     )
 
 
-@require_POST
-def contact(request):
-    form = ContactForm(request.POST)
+@method_decorator(never_cache, name="dispatch")
+class ContactView(PublicContentMixin, TemplateView):
+    template_name = "home/contact.html"
 
-    token = request.POST.get("g-recaptcha-response", "")
-    context_base = {"form": form, "RECAPTCHA_PUBLIC_KEY": settings.RECAPTCHA_PUBLIC_KEY}
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        profile = context["profile"]
+        context.update(
+            page_title="Contact",
+            public_email=(profile.email or "").strip() if profile else "",
+            contact_challenge_available=contact_challenge_available(),
+            RECAPTCHA_PUBLIC_KEY=settings.RECAPTCHA_PUBLIC_KEY,
+        )
+        if "form" not in context:
+            context["form"] = ContactForm()
+        return context
 
-    if not token:
-        context_base["recaptcha_error"] = "Please complete the reCAPTCHA."
-        return render(
-            request, "home/partials/contact_form.html", context_base, status=400
+    def form_response(self, form, *, status=200, **feedback):
+        if self.request.headers.get("HX-Request") == "true":
+            response = render(
+                self.request,
+                "home/partials/contact_form.html",
+                {
+                    "form": form,
+                    "contact_challenge_available": contact_challenge_available(),
+                    "RECAPTCHA_PUBLIC_KEY": settings.RECAPTCHA_PUBLIC_KEY,
+                    **feedback,
+                },
+                status=status,
+            )
+            response["X-Contact-Fragment"] = "true"
+            return response
+        return self.render_to_response(
+            self.get_context_data(form=form, **feedback), status=status
         )
 
-    try:
-        if not settings.RECAPTCHA_VERIFY_URL:
-            raise requests.RequestException("reCAPTCHA verification is disabled.")
-        verify = requests.post(
-            settings.RECAPTCHA_VERIFY_URL,
-            data={
-                "secret": settings.RECAPTCHA_PRIVATE_KEY,
-                "response": token,
-                "remoteip": request.META.get("REMOTE_ADDR"),
-            },
-            timeout=10,
-        ).json()
-    except requests.RequestException:
-        context_base["recaptcha_error"] = (
-            "Could not verify reCAPTCHA right now. Please try again."
-        )
-        return render(
-            request, "home/partials/contact_form.html", context_base, status=502
-        )
+    def post(self, request, *args, **kwargs):
+        form = ContactForm(request.POST)
+        if not contact_challenge_available():
+            return self.form_response(form, status=502)
 
-    if not verify.get("success"):
-        context_base["recaptcha_error"] = (
-            "reCAPTCHA verification failed. Please try again."
-        )
-        return render(
-            request, "home/partials/contact_form.html", context_base, status=400
-        )
+        token = request.POST.get("g-recaptcha-response", "")
+        if not token:
+            return self.form_response(
+                form, status=400, recaptcha_error="Please complete the reCAPTCHA."
+            )
 
-    if not form.is_valid():
-        return render(
-            request, "home/partials/contact_form.html", context_base, status=400
-        )
+        try:
+            verification = requests.post(
+                settings.RECAPTCHA_VERIFY_URL,
+                data={
+                    "secret": settings.RECAPTCHA_PRIVATE_KEY,
+                    "response": token,
+                    "remoteip": request.META.get("REMOTE_ADDR"),
+                },
+                timeout=10,
+            )
+            verification.raise_for_status()
+            result = verification.json()
+        except requests.RequestException:
+            result = None
 
-    name = form.cleaned_data["name"]
-    email = form.cleaned_data["email"]
-    message = form.cleaned_data["message"]
+        if not isinstance(result, dict):
+            return self.form_response(
+                form,
+                status=502,
+                recaptcha_error="Could not verify reCAPTCHA right now. Please try again.",
+            )
+        if result.get("success") is not True:
+            return self.form_response(
+                form,
+                status=400,
+                recaptcha_error="reCAPTCHA verification failed. Please try again.",
+            )
+        if not form.is_valid():
+            return self.form_response(form, status=400)
 
-    email_body = f"Name: {name}\nEmail: {email}\n\nMessage:\n{message}"
+        from_email = settings.DEFAULT_FROM_EMAIL
+        to_email = getattr(settings, "CONTACT_TO_EMAIL", "")
+        if not from_email or not to_email:
+            logger.error("Contact email delivery is not configured")
+            return self.form_response(
+                form, status=500, email_error="Email is not configured on the server yet."
+            )
 
-    from_email = settings.DEFAULT_FROM_EMAIL
-    to_email = getattr(settings, "CONTACT_TO_EMAIL", "")
-
-    if not from_email or not to_email:
-        logger.error(
-            "Email not configured: DEFAULT_FROM_EMAIL=%r CONTACT_TO_EMAIL=%r",
-            from_email,
-            to_email,
-        )
-        return render(
-            request,
-            "home/partials/contact_form.html",
-            {
-                "form": form,
-                "email_error": "Email is not configured on the server yet.",
-                "RECAPTCHA_PUBLIC_KEY": settings.RECAPTCHA_PUBLIC_KEY,
-            },
-            status=500,
-        )
-
-    try:
+        name = form.cleaned_data["name"]
+        email = form.cleaned_data["email"]
+        message = form.cleaned_data["message"]
         msg = EmailMessage(
             subject=f"Contact Form Submission from {name}",
-            body=email_body,
+            body=f"Name: {name}\nEmail: {email}\n\nMessage:\n{message}",
             from_email=from_email,
             to=[to_email],
             reply_to=[email],
         )
-        msg.send(fail_silently=False)
-    except Exception:
-        logger.exception("Contact email failed")
-        return render(
-            request,
-            "home/partials/contact_form.html",
-            {
-                "form": form,
-                "email_error": "Email sending failed. Please try again.",
-                "RECAPTCHA_PUBLIC_KEY": settings.RECAPTCHA_PUBLIC_KEY,
-            },
-            status=500,
-        )
+        try:
+            sent = msg.send(fail_silently=False)
+        except Exception as error:
+            logger.error("Contact email backend raised %s", type(error).__name__)
+            sent = 0
+        if not sent:
+            return self.form_response(
+                form, status=500, email_error="Email sending failed. Please try again."
+            )
 
-    return render(
-        request,
-        "home/partials/contact_form.html",
-        {
-            "form": ContactForm(),
-            "success": True,
-            "RECAPTCHA_PUBLIC_KEY": settings.RECAPTCHA_PUBLIC_KEY,
-        },
-        status=200,
-    )
+        if request.headers.get("HX-Request") == "true":
+            return self.form_response(ContactForm(), success=CONTACT_SUCCESS)
+        messages.success(request, CONTACT_SUCCESS, extra_tags="contact-confirmation")
+        return redirect("contact")

@@ -14,9 +14,11 @@ verification](../readme.md#installation) for the development workflow and
   detail route display the project catalog. Django admin manages the stored
   content. PostgreSQL 16 holds relational data and Django migrations define
   schema changes.
-- Django templates render complete pages. HTMX posts the contact form and
-  swaps the returned form fragment. Server-side validation, reCAPTCHA and
-  email delivery sit behind the contact view.
+- The homepage and standalone Contact page share a form. Native submissions
+  render a full page on validation or delivery failure and redirect to Contact
+  with a confirmation after sending. HTMX submissions swap only responses
+  marked with the contact fragment header. Both use server-side validation,
+  reCAPTCHA and the configured mail backend.
 - Long-form editorial fields (`Profile.bio` and `Project.detail_description`)
   store raw Markdown in the existing `TextField` columns and render through the
   shared [`home/markdown.py`](../home/markdown.py) pipeline (`markdown-it-py`
@@ -33,8 +35,8 @@ verification](../readme.md#installation) for the development workflow and
   disallows adding, deleting, or bulk-deleting `SiteContent` without creating
   rows on `GET`.
 - [`PublicContentMixin`](../home/public_context.py) loads the first `Profile`
-  and `SiteContent.get_content()` once per request on the homepage, project
-  index and detail pages, and both demo pages. A missing singleton returns
+  and `SiteContent.get_content()` once per request on the homepage, Contact page,
+  project index and detail pages, and both demo pages. A missing singleton returns
   unsaved defaults, and blank section copy falls back to the same defaults.
   Admin, contact and demo fragments, the parser API, robots and sitemap do not
   use this mixin. Homepage skills and the shared shell reuse the loaded profile.
@@ -47,7 +49,8 @@ verification](../readme.md#installation) for the development workflow and
   autoescaped. Blank or overlong values use the same fallbacks as unset values.
   The homepage and index fall back to `Home` and `Projects` for their titles,
   and to the shared default description, then the legacy description.
-  Both demos inherit the shared description and keep their own titles.
+  The Contact page and both demos inherit the shared description and keep their
+  own titles.
   Project details fall back to the project title, profile name when available,
   and professional role (`Software Developer` by default). Their description
   falls back to plain text extracted from sanitized Markdown, then to the

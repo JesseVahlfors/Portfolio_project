@@ -35,6 +35,7 @@ class PublicContentTests(TestCase):
         return (
             reverse("home/main_page"),
             reverse("home/projects"),
+            reverse("contact"),
             self.project.get_absolute_url(),
             reverse("json_parser"),
             reverse("compression_demo"),
@@ -114,6 +115,7 @@ class PublicContentTests(TestCase):
         self.assertContains(home, f'href="mailto:{escape(email)}"')
         self.assertContains(home, escape(email), count=2)
         self.assertContains(home, 'hx-post="/contact/"')
+        self.assertContains(home, 'action="/contact/"')
         self.assertContains(home, "I write <strong>Django</strong> applications.")
         self.assertNotContains(home, phrase)
         self.assertNotContains(home, self.profile.phone)
@@ -124,6 +126,8 @@ class PublicContentTests(TestCase):
         self.assertNotContains(projects, phrase)
 
     @override_settings(
+        RECAPTCHA_PUBLIC_KEY="synthetic-site-key",
+        RECAPTCHA_PRIVATE_KEY="synthetic-secret-key",
         RECAPTCHA_VERIFY_URL="https://captcha.example.test/verify",
         CONTACT_TO_EMAIL="delivery@example.test",
     )
@@ -139,6 +143,7 @@ class PublicContentTests(TestCase):
                     "message": "Hello from the portfolio",
                     "g-recaptcha-response": "synthetic-token",
                 },
+                HTTP_HX_REQUEST="true",
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(mail.outbox), 1)
@@ -175,6 +180,7 @@ class PublicContentTests(TestCase):
             (reverse("json_parser"), "/projects/", "location", "Projects"),
             (reverse("compression_demo"), "/projects/", "location", "Projects"),
             (reverse("home/ai_workflows"), "/ai-workflows/", "page", "AI Workflows"),
+            (reverse("contact"), "/contact/", "page", "Contact"),
         )
         for url, current_href, current_type, current_label in routes:
             with self.subTest(url=url):
@@ -184,7 +190,8 @@ class PublicContentTests(TestCase):
                 self.assertContains(response, 'aria-label="Primary"', count=2)
                 self.assertContains(response, '<summary class="site-nav-link">Menu</summary>')
                 self.assertContains(response, 'href="/#about"', count=2)
-                self.assertContains(response, 'href="/#contact"', count=3)
+                self.assertContains(response, 'href="/contact/"', count=3)
+                self.assertNotContains(response, 'href="/#contact"')
                 self.assertContains(response, 'href="/projects/"')
                 self.assertContains(
                     response,
@@ -296,7 +303,6 @@ class PublicContentTests(TestCase):
             (self.client.get, "admin:index", {}, 200),
             (self.client.get, "robots_txt", {}, 200),
             (self.client.get, "sitemap", {}, 200),
-            (self.client.post, "contact", {}, 400),
             (self.client.post, "compress", {"input_text": "example"}, 200),
             (self.client.post, "decompress", {"compressed_b64": "bad input"}, 200),
             (self.client.post, "parse_json", {"json_input": '{"example": true}'}, 200),

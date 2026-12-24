@@ -86,7 +86,7 @@ def test_test_settings_keep_database_media_mail_and_recaptcha_local():
             ):
                 django.setup()
                 from django.conf import settings
-                from home.views import contact
+                from home.views import ContactView
 
                 db = connection.get_connection_params()
                 assert db["host"] == db["hostaddr"] == "127.0.0.1"
@@ -112,10 +112,12 @@ def test_test_settings_keep_database_media_mail_and_recaptcha_local():
                 assert settings.SECRET_KEY != os.environ["SECRET_KEY"]
                 assert settings.RECAPTCHA_PUBLIC_KEY == settings.RECAPTCHA_PRIVATE_KEY == ""
                 with patch("home.views.requests.post", side_effect=forbidden):
-                    response = contact(RequestFactory().post(
-                        "/contact/", {"g-recaptcha-response": "ignored-token"}
+                    response = ContactView.as_view()(RequestFactory().post(
+                        "/contact/", {"g-recaptcha-response": "ignored-token"},
+                        HTTP_HX_REQUEST="true",
                     ))
                 assert response.status_code == 502
+                assert response["X-Contact-Fragment"] == "true"
                 assert "portfolio_project.settings.prod" not in sys.modules
                 assert "portfolio_project.settings.base" not in sys.modules
                 print(settings.MEDIA_ROOT)
