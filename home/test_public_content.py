@@ -62,8 +62,8 @@ class PublicContentTests(TestCase):
         for marker in (
             'aria-label="Github link"',
             'aria-label="Linked in link"',
-            'aria-label="LinkedIn link"',
-            ">SOCIAL<",
+            ">GitHub</a>",
+            ">LinkedIn</a>",
             'href="mailto:',
         ):
             self.assertNotContains(response, marker)
@@ -261,19 +261,25 @@ class PublicContentTests(TestCase):
         self.assertNotContains(home, "Made by")
         self.assert_no_profile_links(home)
 
-        for github, linkedin in (
-            (self.profile.github, ""),
-            (None, self.profile.linkedin),
-        ):
-            with self.subTest(github=github, linkedin=linkedin):
-                Profile.objects.update(github=github, linkedin=linkedin)
-                home = self.client.get(reverse("home/main_page"))
-                self.assertContains(home, f'href="{github or linkedin}"', count=2)
-                if github:
-                    self.assertNotContains(home, 'aria-label="Linked in link"')
-                    self.assertNotContains(home, 'aria-label="LinkedIn link"')
-                else:
-                    self.assertNotContains(home, 'aria-label="Github link"')
+        for missing in (None, "", " \t"):
+            for github, linkedin in (
+                (self.profile.github, missing),
+                (missing, self.profile.linkedin),
+            ):
+                with self.subTest(github=github, linkedin=linkedin):
+                    Profile.objects.update(github=github, linkedin=linkedin)
+                    home = self.client.get(reverse("home/main_page"))
+                    has_github = github == self.profile.github
+                    configured_url = github if has_github else linkedin
+                    self.assertContains(home, f'href="{configured_url}"', count=2)
+                    if has_github:
+                        self.assertContains(home, f'<a href="{github}">GitHub</a>', html=True)
+                        self.assertNotContains(home, ">LinkedIn</a>")
+                        self.assertNotContains(home, 'aria-label="Linked in link"')
+                    else:
+                        self.assertContains(home, f'<a href="{linkedin}">LinkedIn</a>', html=True)
+                        self.assertNotContains(home, ">GitHub</a>")
+                        self.assertNotContains(home, 'aria-label="Github link"')
 
     def assert_shared_reads(self, captured, expected):
         for model in (Profile, SiteContent):
