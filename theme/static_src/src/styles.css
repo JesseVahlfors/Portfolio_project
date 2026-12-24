@@ -209,6 +209,243 @@
     color: var(--accent-green);
   }
 
+  .homepage {
+    color: var(--ink-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .home-section {
+    padding-block: clamp(3.5rem, 6vw, 5.25rem);
+  }
+
+  .home-section-bordered {
+    border-block-start: 1px solid var(--border-strong);
+  }
+
+  .home-hero,
+  .home-about,
+  .home-contact {
+    display: grid;
+    gap: clamp(1.75rem, 4vw, 3.5rem);
+  }
+
+  .home-hero {
+    align-items: center;
+  }
+
+  .home-headline,
+  .home-heading,
+  .home-card-heading {
+    @apply font-display font-bold text-warm-ink;
+  }
+
+  .home-headline {
+    max-inline-size: 19ch;
+    font-size: clamp(2rem, 1.4rem + 1.6vw, 2.45rem);
+    line-height: 1.13;
+    text-wrap: balance;
+  }
+
+  .home-heading {
+    font-size: clamp(1.65rem, 1.3rem + 1vw, 2.05rem);
+    line-height: 1.2;
+  }
+
+  .home-card-heading {
+    font-size: 1.2rem;
+    line-height: 1.3;
+  }
+
+  .home-section-heading {
+    @apply mb-6 space-y-3;
+  }
+
+  .home-eyebrow {
+    @apply text-xs font-bold uppercase tracking-wider;
+    color: var(--accent-ochre-ink);
+  }
+
+  .home-button,
+  .home-link {
+    @apply inline-flex min-h-11 items-center text-sm font-semibold;
+  }
+
+  .home-button {
+    @apply px-5 py-2;
+    border-radius: var(--radius-sm);
+    background: var(--accent-green);
+    color: var(--bg-card);
+  }
+
+  .home-button:hover {
+    background: var(--accent-green-hover);
+  }
+
+  .home-link {
+    @apply underline underline-offset-4;
+    color: var(--accent-green);
+  }
+
+  .home-card {
+    @apply min-w-0 border border-warm-line bg-warm-card;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+  }
+
+  .home-card-padding,
+  .home-proof {
+    padding: clamp(1rem, 3vw, 1.75rem);
+  }
+
+  .home-proof-tabs:not([hidden]) {
+    @apply mt-4 flex gap-1;
+    border-block-end: 1px solid var(--border-strong);
+  }
+
+  .home-proof-tabs button {
+    @apply min-h-11 border-b-2 border-transparent px-2 text-sm font-semibold sm:px-4;
+  }
+
+  .home-proof-tabs button:hover {
+    background: var(--bg-hover);
+  }
+
+  .home-proof-tabs button[aria-selected="true"] {
+    border-color: var(--accent-ochre);
+    color: var(--accent-green);
+  }
+
+  .home-proof [data-proof-heading] {
+    @apply mt-5;
+  }
+
+  .home-proof figure,
+  .home-project-diagram figure {
+    @apply mt-3 text-sm;
+  }
+
+  .home-proof figure img,
+  .home-project-diagram figure img {
+    @apply w-full bg-warm-recessed;
+    border-radius: var(--radius-md);
+    mix-blend-mode: multiply;
+    filter: sepia(0.08) brightness(1.04) contrast(1.02);
+  }
+
+  .home-projects {
+    @apply grid grid-cols-1 gap-5 md:grid-cols-2;
+  }
+
+  .home-project {
+    @apply flex flex-col gap-0;
+  }
+
+  .home-project-lead {
+    @apply col-span-full;
+  }
+
+  .home-project-copy {
+    @apply flex min-w-0 flex-1 flex-col items-start gap-3;
+  }
+
+  .home-project-copy .home-link {
+    margin-block-start: auto;
+  }
+
+  .home-project-media {
+    @apply order-first aspect-[16/10] w-full bg-warm-recessed object-cover object-top;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .home-project-diagram {
+    @apply px-4 pb-4;
+  }
+
+  .home-tags {
+    @apply flex flex-wrap gap-2 text-sm;
+  }
+
+  .home-tags li {
+    @apply max-w-full border border-warm-line bg-warm-recessed px-2.5 py-1;
+    border-radius: var(--radius-sm);
+  }
+
+  .home-workflows {
+    background: var(--dark-bg);
+    color: var(--dark-body);
+  }
+
+  .home-workflows :is(h2, h3) {
+    color: var(--dark-heading);
+  }
+
+  .home-workflows .home-link {
+    color: var(--dark-accent);
+  }
+
+  .home-workflows :focus-visible {
+    outline: var(--focus-ring-dark);
+  }
+
+  .home-workflow-grid {
+    @apply grid gap-4;
+  }
+
+  .home-workflow-grid li {
+    @apply min-w-0 space-y-2 border p-5;
+    border-color: var(--dark-border);
+    border-radius: var(--radius-md);
+    background: var(--dark-card);
+  }
+
+  .home-workflow-grid h3 {
+    @apply font-display text-lg font-bold;
+  }
+
+  .homepage .contact-form {
+    @apply mx-0 max-w-none border border-warm-line bg-warm-card;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+  }
+
+  .homepage .contact-form :is(input:not([type="hidden"]), textarea) {
+    @apply border-warm-line bg-warm-canvas;
+  }
+
+  .homepage .contact-form button[type="submit"] {
+    background: var(--accent-green);
+  }
+
+  @media (width > 1020px) {
+    .home-hero,
+    .home-contact {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    }
+
+    .home-about {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+
+    .home-workflow-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .home-project-lead:has(.home-project-media, .home-project-diagram) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: center;
+    }
+
+    .home-project-lead .home-project-media {
+      order: 0;
+      border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+    }
+
+    .home-project-diagram {
+      @apply pt-2;
+    }
+  }
+
   .markdown-content h2 {
     @apply text-xl sm:text-2xl font-bold text-black mt-2;
   }

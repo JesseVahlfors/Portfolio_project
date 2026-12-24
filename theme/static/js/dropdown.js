@@ -53,7 +53,7 @@ document.body.addEventListener("htmx:afterSwap", (event) => {
     const recaptcha = contactSlot.querySelector(".g-recaptcha");
 
     if (recaptcha && window.grecaptcha?.render) {
-      window.grecaptcha.render(recaptcha);
+      window.grecaptcha.render(recaptcha, { size: recaptcha.dataset.size });
     }
   }
 });

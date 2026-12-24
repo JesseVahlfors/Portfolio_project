@@ -654,6 +654,10 @@ class Project(models.Model):
     def get_absolute_url(self):
         return reverse("home/project_detail", args=[self.slug])
 
+    @property
+    def skill_tags(self) -> list[str]:
+        return [skill.strip() for skill in (self.skills or "").split(",") if skill.strip()]
+
     def clean_fields(self, exclude=None):
         excluded = set(exclude or ())
         _normalize_outer_whitespace(

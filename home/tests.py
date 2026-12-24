@@ -54,7 +54,7 @@ class MainPageViewTests(BaseTestWithTempMedia):
     def test_main_page_returns_200(self):
         response = self.client.get(reverse("home/main_page"))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Get to know me!")
+        self.assertContains(response, "<p>Hello World!</p>", html=True)
 
     def test_main_page_returns_name_from_database(self):
         # Walking skeleton
@@ -157,6 +157,40 @@ class ProjectViewTests(BaseTestWithTempMedia):
         projects = list(response.context["projects"])
 
         self.assertEqual(projects, [self.featured_new, self.featured_old])
+
+    def test_homepage_renders_featured_cards_and_case_study_tags(self):
+        tracker = Project.objects.create(
+            title="Job Application Tracker",
+            slug="job-application-tracker",
+            date_completed="2025-03-02",
+            is_featured=True,
+            list_summary="Editable case study summary",
+            skills=" Node.js, , PostgreSQL ",
+        )
+
+        with self.assertNumQueries(3):
+            homepage = self.client.get(reverse("home/main_page"))
+        detail = self.client.get(tracker.get_absolute_url())
+        self.assertEqual(
+            homepage.context["projects"], [tracker, self.featured_new, self.featured_old]
+        )
+        self.assertContains(homepage, "Editable case study summary")
+        for tag in detail.context["skills"]:
+            self.assertContains(homepage, f"<li>{tag}</li>", html=True)
+        self.assertNotContains(homepage, 'class="home-project-media"')
+        self.assertContains(homepage, f'href="{tracker.get_absolute_url()}">Read the case study')
+
+    def test_homepage_keeps_both_proof_panels_visible_before_javascript(self):
+        Project.objects.all().update(is_featured=False)
+        homepage = self.client.get(reverse("home/main_page"))
+
+        self.assertContains(homepage, '<div id="architecture" data-proof-panel>')
+        self.assertContains(homepage, '<div id="verification" data-proof-panel>')
+        self.assertContains(homepage, "Conceptual application architecture")
+        self.assertContains(homepage, "Conceptual automated verification")
+        self.assertContains(homepage, "No featured projects yet.")
+        self.assertContains(homepage, 'href="#projects">See featured work')
+        self.assertNotContains(homepage, "Read the case study")
 
     def test_projects_page_returns_200(self):
         response = self.client.get(reverse("home/projects"))
@@ -353,6 +387,16 @@ class ProjectModelTests(BaseTestWithTempMedia):
     RECAPTCHA_VERIFY_URL="https://recaptcha.example.invalid/verify",
 )
 class ContactFormTests(BaseTestWithTempMedia):
+    def test_compact_challenge_is_rendered_on_both_pages_and_in_htmx_fragment(self):
+        widget = '<div class="g-recaptcha" data-sitekey="synthetic-site-key" data-size="compact"></div>'
+        for route in ("home/main_page", "contact"):
+            with self.subTest(route=route):
+                self.assertContains(self.client.get(reverse(route)), widget, html=True)
+        with self.assertNumQueries(0):
+            response = self.client.post(reverse("contact"), HTTP_HX_REQUEST="true")
+        self.assertEqual(response.headers["X-Contact-Fragment"], "true")
+        self.assertContains(response, widget, html=True, status_code=400)
+
     valid_data = {
         "name": "Example Visitor",
         "email": "visitor@example.test",

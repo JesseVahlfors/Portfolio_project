@@ -4,7 +4,7 @@
   hx-post="{% url 'contact' %}"
   hx-target="#contact-form-slot"
   hx-swap="innerHTML"
-  class="w-full max-w-lg mx-auto shadow-lg p-6 sm:p-8 rounded-lg bg-white text-gray-600 flex flex-col gap-4"
+  class="contact-form w-full max-w-lg mx-auto shadow-lg p-6 sm:p-8 rounded-lg bg-white text-gray-600 flex flex-col gap-4"
 >
   {% csrf_token %}
 
@@ -74,7 +74,7 @@
   {% if contact_challenge_available %}
     <noscript><p>JavaScript is required to complete the reCAPTCHA challenge.</p></noscript>
     <div class="w-full flex justify-center sm:justify-start">
-      <div class="g-recaptcha" data-sitekey="{{ RECAPTCHA_PUBLIC_KEY }}"></div>
+      <div class="g-recaptcha" data-sitekey="{{ RECAPTCHA_PUBLIC_KEY }}" data-size="compact"></div>
     </div>
   {% endif %}
 
