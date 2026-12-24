@@ -14,6 +14,18 @@ from json_parser.views import MAX_JSON_FILE_BYTES, MAX_PASTED_JSON_BYTES
 # Create your tests here.
 class JsonParserTestCase(TestCase):
 
+    def test_demo_renders_output_and_separate_status(self):
+        response = self.client.get(reverse("json_parser"))
+
+        self.assertContains(response, '<p id="parse-status" role="status" class="sr-only"></p>', html=True)
+        self.assertContains(
+            response,
+            '<section id="parse-output" class="demo-output hidden" aria-labelledby="parse-output-heading">'
+            '<h2 id="parse-output-heading" class="home-card-heading mb-2">Result</h2>'
+            '<pre id="result"><code class="language-json"></code></pre></section>',
+            html=True,
+        )
+
     #def test_output(self):
         #print("This is the output: ", parse('{"name": "John", "sex": "male", "boolean": true, "null": null, "age": 30, "height": 1.75, "array": [1, 2, 3], "object": {"key": "value"}}'))
 

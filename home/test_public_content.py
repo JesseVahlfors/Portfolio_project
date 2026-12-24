@@ -205,6 +205,16 @@ class PublicContentTests(TestCase):
                     for anchor in ("home", "about", "projects", "contact"):
                         self.assertContains(response, f'id="{anchor}"', count=1)
 
+    def test_project_index_uses_shared_cards_with_level_two_headings(self):
+        response = self.client.get(reverse("home/projects"))
+
+        self.assertTemplateUsed(response, "home/components/project_card.html")
+        self.assertContains(response, '<ul class="home-projects" role="list">', count=1)
+        self.assertContains(response, '<li class="home-card home-project">', count=1)
+        self.assertContains(
+            response, '<h2 class="home-card-heading">Example Project</h2>', html=True
+        )
+
     def test_seeded_defaults_and_blank_required_copy(self):
         for blank in (False, True):
             with self.subTest(blank=blank):

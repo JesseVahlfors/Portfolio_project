@@ -15,14 +15,14 @@
   <div class="shell-container home-section">
     <div class="home-card home-card-padding mx-auto max-w-3xl space-y-6">
       <form id="json-form" class="space-y-5" action="{% url 'parse_json' %}" method="post" enctype="multipart/form-data">
-        <div>
+        <div id="paste-json">
           <label for="json-input" class="demo-label">Paste JSON</label>
           <textarea id="json-input" name="json_input" rows="8" class="demo-field font-mono" placeholder='{"example": "value"}'></textarea>
         </div>
 
         <div>
           <div class="flex flex-wrap items-center gap-3">
-            <input type="file" id="json-file" name="json_file" accept=".json" class="peer sr-only" aria-describedby="file-name-display input-warning">
+            <input type="file" id="json-file" name="json_file" accept=".json" class="peer sr-only" aria-describedby="file-name-display">
             <label for="json-file" class="demo-secondary cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-[var(--accent-green)] peer-focus-visible:outline-offset-[3px]">Upload JSON</label>
             <button type="button" id="clear-button" class="home-link">Clear file</button>
             <span id="file-name-display" role="status" class="text-sm">No file selected</span>

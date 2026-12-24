@@ -85,9 +85,8 @@
         <div class="demo-output">
           <h3 class="home-card-heading mb-2">Results</h3>
 
-          <div id="compression-result" class="text-sm" aria-live="polite">
-            Compressed output will appear here.
-          </div>
+          <div id="compression-result" class="text-sm"></div>
+          <div id="compression-status" class="text-sm" role="status" aria-atomic="true">Compressed output will appear here.</div>
         </div>
       </section>
 
@@ -137,9 +136,8 @@
         <div class="demo-output">
           <h3 class="home-card-heading mb-2">Output</h3>
 
-          <div id="decompress-result" class="text-sm" aria-live="polite">
-            Decompressed text will appear here.
-          </div>
+          <div id="decompress-result" class="text-sm"></div>
+          <div id="decompress-status" class="text-sm" role="status" aria-atomic="true">Decompressed text will appear here.</div>
         </div>
       </section>
     </div>
@@ -244,7 +242,7 @@
           <p class="font-semibold">Header structure & overhead</p>
           <p>
             The compressed output includes a header containing padding length information and the data required to reconstruct the Huffman tree during decompression.
-            This makes decompression deterministic and self-contained, but it also introduces fixed overhead — especially noticeable for small inputs.
+            This makes decompression deterministic and self-contained, but it also introduces fixed overhead that is especially noticeable for small inputs.
           </p>
         </div>
       </div>
@@ -356,9 +354,8 @@
       const result = document.getElementById("compression-result");
 
       if (input) input.value = "";
-      if (result) {
-        result.textContent = "Compressed output will appear here.";
-      }
+      if (result) result.replaceChildren();
+      document.getElementById("compression-status").textContent = "Compressed output will appear here.";
     });
   }
 
@@ -368,9 +365,8 @@
       const result = document.getElementById("decompress-result");
 
       if (input) input.value = "";
-      if (result) {
-        result.textContent = "Decompressed text will appear here.";
-      }
+      if (result) result.replaceChildren();
+      document.getElementById("decompress-status").textContent = "Decompressed text will appear here.";
     });
   }
 </script>
