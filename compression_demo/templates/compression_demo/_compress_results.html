@@ -21,10 +21,10 @@
       <p><strong>Compression ratio:</strong> {{ compression_ratio }}%</p>
     </div>
   {% endif %}
+</div>
 
-  <!-- Summary / error -->
+<div id="compression-status" hx-swap-oob="innerHTML">
   {% if summary %}
-    <p{% if compressed_size is None %} class="demo-error rounded-md border p-3"{% endif %}>{{ summary }}</p>
+    <p class="mt-4{% if compressed_size is None %} demo-error rounded-md border p-3{% endif %}">{{ summary }}</p>
   {% endif %}
-
 </div>

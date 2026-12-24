@@ -4,7 +4,6 @@ const result = document.querySelector('#result code');
 const parseStatus = document.getElementById('parse-status');
 const fileInput = document.getElementById('json-file');
 const textArea = document.getElementById('json-input');
-const inputWarning = document.getElementById('input-warning')
 
 function showResult(message, isError) {
     output.classList.toggle('demo-error', isError);
@@ -60,22 +59,27 @@ form.addEventListener('submit', async (e) => {
 // file input handling
 
 document.addEventListener('DOMContentLoaded', () => {
-    const fileInput = document.getElementById('json-file');
     const fileNameDisplay = document.getElementById('file-name-display');
     const clearButton = document.getElementById('clear-button');
+    const pasteJson = document.getElementById('paste-json');
+    const inputWarning = document.getElementById('input-warning');
 
-    fileInput.addEventListener('change', (event) => {
-        const fileName = event.target.files[0]?.name || 'No file selected';
-        fileNameDisplay.textContent = fileName;
-        inputWarning.classList.remove('hidden')
-        textArea.classList.add('hidden')
-    });
+    function syncFileSelection() {
+        const file = fileInput.files[0];
+        fileNameDisplay.textContent = file ? file.name : 'No file selected';
+        pasteJson.hidden = Boolean(file);
+        inputWarning.classList.toggle('hidden', !file);
+        fileInput.setAttribute('aria-describedby', file
+            ? 'file-name-display input-warning'
+            : 'file-name-display');
+    }
+
+    syncFileSelection();
+    fileInput.addEventListener('change', syncFileSelection);
 
     clearButton.addEventListener('click', () => {
         fileInput.value = '';
-        fileNameDisplay.textContent = 'No file selected';
-        inputWarning.classList.add('hidden')
-        textArea.classList.remove('hidden')
+        syncFileSelection();
     });
 });
 

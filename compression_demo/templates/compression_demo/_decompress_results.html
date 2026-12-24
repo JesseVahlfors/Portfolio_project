@@ -8,8 +8,12 @@
       rows="6"
     >{{ decompressed_text|default:"Decompressed text will appear here." }}</textarea>
   </div>
+</div>
 
+<div id="decompress-status" hx-swap-oob="innerHTML">
   {% if error %}
-    <p class="demo-error rounded-md border p-3">{{ error }}</p>
+    <p class="mt-4 demo-error rounded-md border p-3">{{ error }}</p>
+  {% else %}
+    <p class="sr-only">Decompression complete.</p>
   {% endif %}
 </div>
