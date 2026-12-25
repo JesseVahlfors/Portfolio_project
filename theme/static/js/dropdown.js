@@ -22,6 +22,7 @@ if (mobileNavigation) {
 
 const contactSlot = document.getElementById("contact-form-slot");
 const contactRequestError = document.getElementById("contact-request-error");
+const contactSuccess = document.getElementById("contact-success");
 
 function isContactFragment(xhr) {
   return xhr?.getResponseHeader?.("X-Contact-Fragment") === "true";
@@ -49,6 +50,12 @@ document.body.addEventListener("htmx:beforeRequest", (event) => {
     if (contactRequestError) {
       contactRequestError.textContent = "";
     }
+    contactSuccess.textContent = "";
+    contactSlot.querySelectorAll('[aria-invalid="true"][aria-describedby]').forEach((field) => {
+      document.getElementById(field.getAttribute("aria-describedby"))?.remove();
+      field.removeAttribute("aria-invalid");
+      field.removeAttribute("aria-describedby");
+    });
   }
 });
 
@@ -62,7 +69,15 @@ document.body.addEventListener("htmx:afterRequest", (event) => {
 
 document.body.addEventListener("htmx:afterSwap", (event) => {
   if (contactSlot && event.detail?.target === contactSlot) {
-    contactSlot.querySelector("[data-contact-feedback]")?.focus();
+    const success = contactSlot.querySelector("template[data-contact-success]");
+    if (success) {
+      if (document.activeElement === document.body) {
+        contactSlot.querySelector("#id_name")?.focus();
+      }
+      contactSuccess.textContent = success.content.textContent;
+    } else {
+      contactSlot.querySelector("[data-contact-feedback]")?.focus();
+    }
     const recaptcha = contactSlot.querySelector(".g-recaptcha");
 
     if (recaptcha && window.grecaptcha?.render) {
