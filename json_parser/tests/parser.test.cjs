@@ -6,10 +6,14 @@ const { runInNewContext } = require("node:vm");
 
 const script = readFileSync(path.join(__dirname, "../static/json_parser/js/parser.js"), "utf8");
 
-test("renders a parse error, then clears its styling and status on success", async () => {
+test("keeps the previous error visible during a delayed retry and replaces it on success", async () => {
   const diagnostic = "Invalid JSON at line 2, column 2. Expected a quoted key or a valid JSON value.";
   const classes = new Set(["demo-output", "hidden"]);
+  const attributes = new Map();
   const output = {
+    getAttribute: name => attributes.get(name),
+    setAttribute: (name, value) => attributes.set(name, value),
+    removeAttribute: name => attributes.delete(name),
     classList: {
       add: name => classes.add(name),
       remove: name => classes.delete(name),
@@ -18,6 +22,7 @@ test("renders a parse error, then clears its styling and status on success", asy
   };
   const status = {};
   const result = {};
+  const heading = {};
   let submit;
   const elements = {
     "json-form": {
@@ -27,11 +32,14 @@ test("renders a parse error, then clears its styling and status on success", asy
       },
     },
     "parse-output": output,
+    "parse-output-heading": heading,
     "parse-status": status,
     "json-file": { files: [] },
     "json-input": { value: "{\n privateKeyword\n}" },
   };
   let response = { status: "error", message: diagnostic };
+  let releaseRetry;
+  const retryResponse = new Promise(resolve => { releaseRetry = resolve; });
   runInNewContext(script, {
     document: {
       getElementById: id => elements[id],
@@ -41,7 +49,7 @@ test("renders a parse error, then clears its styling and status on success", asy
     window: {},
     csrfToken: "synthetic-token",
     FormData,
-    fetch: async () => ({ text: async () => JSON.stringify(response) }),
+    fetch: async () => response ? { text: async () => JSON.stringify(response) } : retryResponse,
   });
   const event = { preventDefault() {} };
 
@@ -52,10 +60,22 @@ test("renders a parse error, then clears its styling and status on success", asy
   assert.equal(result.textContent, diagnostic);
 
   elements["json-input"].value = '{"example":true}';
-  response = { status: "success", data: { example: true } };
-  await submit(event);
+  response = null;
+  const retry = submit(event);
+  assert.equal(classes.has("hidden"), false);
+  assert.equal(classes.has("demo-error"), true);
+  assert.equal(result.textContent, diagnostic);
+  assert.equal(attributes.get("aria-busy"), "true");
+  assert.equal(heading.textContent, "Parsing… Last result");
+  assert.equal(status.textContent, "Parsing JSON...");
+
+  const data = { example: true };
+  releaseRetry({ text: async () => JSON.stringify({ status: "success", data }) });
+  await retry;
   assert.equal(classes.has("hidden"), false);
   assert.equal(classes.has("demo-error"), false);
+  assert.equal(attributes.has("aria-busy"), false);
+  assert.equal(heading.textContent, "Result");
   assert.equal(status.textContent, "JSON parsed successfully.");
-  assert.equal(result.textContent, JSON.stringify(response.data, null, 2));
+  assert.equal(result.textContent, JSON.stringify(data, null, 2));
 });

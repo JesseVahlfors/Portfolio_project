@@ -1,5 +1,6 @@
 const form = document.getElementById('json-form');
 const output = document.getElementById('parse-output');
+const outputHeading = document.getElementById('parse-output-heading');
 const result = document.querySelector('#result code');
 const parseStatus = document.getElementById('parse-status');
 const fileInput = document.getElementById('json-file');
@@ -17,8 +18,11 @@ function showResult(message, isError) {
 
 form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    
-    output.classList.add('hidden');
+
+    if (output.getAttribute('aria-busy') === 'true') return;
+
+    output.setAttribute('aria-busy', 'true');
+    outputHeading.textContent = 'Parsing… Last result';
     parseStatus.textContent = 'Parsing JSON...';
     
     const formData = new FormData();
@@ -53,6 +57,9 @@ form.addEventListener('submit', async (e) => {
         }
     } catch (error) {
         showResult(`Invalid JSON: ${error.message || error}`, true);
+    } finally {
+        outputHeading.textContent = 'Result';
+        output.removeAttribute('aria-busy');
     }
 });
 
