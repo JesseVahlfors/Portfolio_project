@@ -391,11 +391,18 @@ class ContactFormTests(BaseTestWithTempMedia):
         widget = '<div class="g-recaptcha" data-sitekey="synthetic-site-key" data-size="compact"></div>'
         for route in ("home/main_page", "contact"):
             with self.subTest(route=route):
-                self.assertContains(self.client.get(reverse(route)), widget, html=True)
+                page = self.client.get(reverse(route))
+                self.assertContains(page, widget, html=True)
+                self.assertRegex(
+                    page.content.decode(),
+                    r'<p id="contact-success" role="status" aria-live="polite" aria-atomic="true"'
+                    r'[^>]*></p>\s*<div id="contact-form-slot">',
+                )
         with self.assertNumQueries(0):
             response = self.client.post(reverse("contact"), HTTP_HX_REQUEST="true")
         self.assertEqual(response.headers["X-Contact-Fragment"], "true")
         self.assertContains(response, widget, html=True, status_code=400)
+        self.assertNotContains(response, "data-contact-success", status_code=400)
 
     valid_data = {
         "name": "Example Visitor",
@@ -426,7 +433,12 @@ class ContactFormTests(BaseTestWithTempMedia):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "home/partials/contact_form.html")
         self.assertNotContains(response, "<html")
-        self.assertContains(response, 'role="status"')
+        self.assertContains(
+            response,
+            "<template data-contact-success>Thanks! Your message was sent. I’ll get back to you.</template>",
+            html=True,
+        )
+        self.assertNotContains(response, 'role="status"')
         self.assertEqual(response["X-Contact-Fragment"], "true")
         self.assertFalse(response.context["form"].is_bound)
 
