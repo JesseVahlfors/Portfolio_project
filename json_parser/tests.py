@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.test.html import parse_html
 from django.urls import reverse
 
 from json_parser.services.json_parser import parse
@@ -13,6 +14,35 @@ from json_parser.views import MAX_JSON_FILE_BYTES, MAX_PASTED_JSON_BYTES
 
 # Create your tests here.
 class JsonParserTestCase(TestCase):
+
+    def test_paste_label_and_textarea_are_inside_file_selection_wrapper(self):
+        response = self.client.get(reverse("json_parser"))
+        self.assertEqual(response.status_code, 200)
+
+        def descendants(element):
+            for child in element.children:
+                if not isinstance(child, str):
+                    yield child
+                    yield from descendants(child)
+
+        document = parse_html(response.content.decode())
+        wrappers = [
+            element for element in descendants(document)
+            if dict(element.attributes).get("id") == "paste-json"
+        ]
+        self.assertEqual(len(wrappers), 1)
+        paste_fields = [
+            (element.name, dict(element.attributes))
+            for element in descendants(wrappers[0])
+        ]
+        self.assertTrue(
+            any(tag == "label" and attrs.get("for") == "json-input" for tag, attrs in paste_fields),
+            "The paste label must be inside #paste-json.",
+        )
+        self.assertTrue(
+            any(tag == "textarea" and attrs.get("id") == "json-input" for tag, attrs in paste_fields),
+            "The JSON textarea must be inside #paste-json.",
+        )
 
     def test_demo_renders_output_and_separate_status(self):
         response = self.client.get(reverse("json_parser"))

@@ -58,8 +58,9 @@ def test_result_swap_target_is_outside_live_regions(client, route, result_id, st
     assert dict(form.attributes)["hx-target"] == f"#{result_id}"
     result, ancestors = _element_by_id(document, result_id)
     _assert_outside_live_regions(result, ancestors)
-    status, _ = _element_by_id(document, status_id)
+    status, status_ancestors = _element_by_id(document, status_id)
     assert dict(status.attributes)["role"] == "status"
+    assert all(ancestor is not result for ancestor in status_ancestors)
 
 
 def _success_status(html, textarea_id, status_id):
