@@ -257,7 +257,11 @@ from software acceptance. See the [editor guide](docs/workflow-editor.md).
   Verify that the homepage AI Workflows section shows its heading and link,
   and that existing AI Workflows blocks and section links still render.
 - After the owner approves the copy, the existing Workflow editor can save one
-  overview for both pages. Hidden overviews occupy the same singleton slot.
+  overview for the homepage teaser. Hidden overviews occupy the same singleton
+  slot. After deploying the homepage-only placement correction, verify the
+  saved teaser on the homepage and the detailed introduction, blocks and section
+  links on AI Workflows. Verify the heading-and-link fallback and the detailed
+  empty state with synthetic data before deploying the correction.
 - Before any overview save, the previous release can run against the additive
   schema with writers paused during the switch. Keep the migration applied.
   A saved overview, even if hidden, introduces a version 2 history entry. From

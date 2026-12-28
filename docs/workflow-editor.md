@@ -81,12 +81,13 @@ checkpoint at the current revision. The checkpoint records the whole page,
 including hidden blocks. It does not publish or change the last-updated date.
 Keep a local copy of the proposed text and source diagrams during the session.
 
-For the shared introduction, choose **Workflow Overview** when adding a block,
-or open the existing Overview to edit it. Enter plain text in the introduction
-and three heading and description pairs. With **Visible** selected, one save
-publishes the copy on the homepage and at the start of AI Workflows. Clearing
-**Visible** withdraws the copy from both pages and retains the block for future
-edits. Ask the owner to approve the copy before saving a bot-authored overview.
+For the homepage AI Workflows teaser, choose **Workflow Overview** when adding
+a block, or open the existing Overview to edit it. Enter plain text in the
+introduction and three heading and description pairs. With **Visible** selected,
+one save publishes the copy on the homepage only. Clearing **Visible** withdraws
+the teaser and retains the block for future edits. The homepage section keeps
+its heading and link. Ask the owner to approve the copy before saving a
+bot-authored overview.
 
 For detailed Workflow content, use the other block types:
 

@@ -99,13 +99,12 @@ class WorkflowsView(PublicContentMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         site_content = context["site_content"]
         blocks = []
-        overview = None
         sections = []
         image_storage = None
-        for block in WorkflowBlock.objects.filter(is_visible=True):
-            if block.block_type == WorkflowBlock.Type.OVERVIEW:
-                overview = block
-                continue
+        visible_details = WorkflowBlock.objects.filter(is_visible=True).exclude(
+            block_type=WorkflowBlock.Type.OVERVIEW
+        )
+        for block in visible_details:
             blocks.append(block)
             if block.block_type == WorkflowBlock.Type.HEADING:
                 sections.append(block)
@@ -137,7 +136,6 @@ class WorkflowsView(PublicContentMixin, TemplateView):
             page_title=site_content.effective_workflows_seo_title,
             meta_description=site_content.effective_workflows_seo_description,
             workflow_blocks=blocks,
-            workflow_overview=overview,
             workflow_sections=sections,
             content_updated_at=WorkflowPageState.objects.filter(pk=1).values_list(
                 "content_updated_at", flat=True

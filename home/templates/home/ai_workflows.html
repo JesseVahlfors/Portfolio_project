@@ -20,15 +20,6 @@
   <div class="shell-container reading-layout{% if workflow_sections %} reading-layout-with-contents{% endif %}">
     {% include 'home/components/reading_contents.html' with sections=workflow_sections label='Workflow sections' only %}
     <div class="reading-body">
-      {% if workflow_overview %}
-        <section aria-labelledby="workflow-overview-heading">
-          <h2 id="workflow-overview-heading" class="reading-heading">Workflow Overview</h2>
-          <p class="reading-prose workflow-overview-copy mt-3">{{ workflow_overview.overview_intro }}</p>
-          <div class="mt-5">
-            {% include 'home/components/workflow_overview_items.html' with overview=workflow_overview only %}
-          </div>
-        </section>
-      {% endif %}
       {% for block in workflow_blocks %}
         {% if block.block_type == 'heading' %}
           {% if block.heading_level == 2 %}
@@ -51,7 +42,7 @@
           {% endif %}
         {% endif %}
       {% empty %}
-        {% if not workflow_overview %}<p class="reading-prose">No workflow content has been published yet.</p>{% endif %}
+        <p class="reading-prose">No workflow content has been published yet.</p>
       {% endfor %}
     </div>
   </div>

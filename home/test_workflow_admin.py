@@ -15,6 +15,7 @@ from django.db import IntegrityError, OperationalError, connection, connections
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils.html import escape
 from PIL import Image
 
 from . import workflow_admin
@@ -117,6 +118,31 @@ def test_hidden_overview_singleton_serializes_competing_saves(actors):
     assert not WorkflowBlock.objects.get(block_type="overview").is_visible
 
 
+@pytest.mark.parametrize("visible", [True, False])
+def test_admin_saved_overview_is_homepage_only(actors, client, visible):
+    _, editor = actors
+    fields = {name: f"Teaser specimen 173: {value}" for name, value in OVERVIEW.items()}
+    form = fields | {"expected_revision": 0}
+    if visible:
+        form["is_visible"] = "on"
+    response = sign_in(editor).post(url("add") + "?type=overview", form)
+    assert response.status_code == 302
+    assert WorkflowBlock.objects.get().is_visible is visible
+
+    homepage = client.get("/").content.decode().split('id="ai-workflows"', 1)[1]
+    section = homepage.split("</section>", 1)[0]
+    detail = client.get(reverse("home/ai_workflows")).content.decode()
+    assert "AI Workflows</h2>" in section
+    assert "Explore AI Workflows</a>" in section
+    assert "No workflow content has been published yet." in detail
+    for value in fields.values():
+        assert (escape(value) in section) is visible
+        assert escape(value) not in detail
+    if not visible:
+        assert "<p" not in section
+        assert "<li" not in section
+
+
 def test_overview_editor_and_owner_recover_mixed_history(actors, client, settings, tmp_path):
     owner, editor = actors
     settings.MEDIA_ROOT = tmp_path
@@ -143,12 +169,11 @@ def test_overview_editor_and_owner_recover_mixed_history(actors, client, setting
         assert len(reads) == 1
         if path == "/":
             assert "LIMIT 1" in reads[0]
-        assert b"Synthetic &lt;em&gt;introduction&lt;/em&gt;" in response.content
-        assert b"Run focused **tests**." in response.content
-        assert all(text.encode() in response.content for text in OVERVIEW.values() if "<" not in text)
+        for value in OVERVIEW.values():
+            assert (escape(value).encode() in response.content) is (path == "/")
     live = client.get(reverse("home/ai_workflows")).content
     anchor = WorkflowBlock.objects.get(pk=heading.block_id).anchor.encode()
-    assert live.index(b"Read changes") < live.index(b'id="' + anchor)
+    assert b'id="' + anchor in live
     assert b'href="#' + anchor in live
 
     assert restricted.post(change, OVERVIEW | {"expected_revision": 2}).status_code == 409
@@ -185,7 +210,8 @@ def test_overview_editor_and_owner_recover_mixed_history(actors, client, setting
     for path in ("/", reverse("home/ai_workflows")):
         response = client.get(path)
         assert response.status_code == 200
-        assert all(text.encode() in response.content for text in replacement.values())
+        for value in replacement.values():
+            assert (value.encode() in response.content) is (path == "/")
         assert b"Synthetic &lt;em&gt;introduction&lt;/em&gt;" not in response.content
         assert b"Read changes" not in response.content
 
@@ -254,6 +280,12 @@ def test_type_forms_render_raw_html_with_intact_save_controls(
         )
         assert "expected_revision" in names
         assert "_saveasnew" not in names and "deletelink" not in body
+        if fields == set(OVERVIEW):
+            messages = (
+                "Saving updates the homepage AI Workflows section immediately.",
+                "Show this overview in the homepage AI Workflows section.",
+            )
+            assert [message for message in messages if message not in body] == []
         if path == url("change", overview_id):
             assert body.count("&lt;title&gt;") == len(OVERVIEW)
     assert f"wf-section-{heading_id}".encode() in client.get(url("changelist")).content
