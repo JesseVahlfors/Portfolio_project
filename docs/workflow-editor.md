@@ -81,6 +81,15 @@ checkpoint at the current revision. The checkpoint records the whole page,
 including hidden blocks. It does not publish or change the last-updated date.
 Keep a local copy of the proposed text and source diagrams during the session.
 
+For the shared introduction, choose **Workflow Overview** when adding a block,
+or open the existing Overview to edit it. Enter plain text in the introduction
+and three heading and description pairs. With **Visible** selected, one save
+publishes the copy on the homepage and at the start of AI Workflows. Clearing
+**Visible** withdraws the copy from both pages and retains the block for future
+edits. Ask the owner to approve the copy before saving a bot-authored overview.
+
+For detailed Workflow content, use the other block types:
+
 1. Add a Heading for each section (H2 or H3). The public page supplies the H1.
    Use H3 for subsections of an H2 and keep a logical reading order. Section
    anchors are stable for the lifetime of a heading and across recovery.

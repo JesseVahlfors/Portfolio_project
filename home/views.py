@@ -18,7 +18,13 @@ from .markdown import (
     render_markdown_plain_text,
     render_workflow_markdown,
 )
-from .models import SEO_DESCRIPTION_LIMIT, Project, WorkflowBlock, WorkflowPageState
+from .models import (
+    SEO_DESCRIPTION_LIMIT,
+    WORKFLOW_OVERVIEW_FIELDS,
+    Project,
+    WorkflowBlock,
+    WorkflowPageState,
+)
 from .project_reading import render_project_reading
 from .public_context import PublicContentMixin
 from .workflow_images import workflow_image_storage
@@ -76,6 +82,9 @@ class MainView(PublicContentMixin, TemplateView):
             proof_url=proof_url,
             proof_diagrams=proof_diagrams,
             lead_diagram=lead_diagram,
+            workflow_overview=WorkflowBlock.objects.filter(
+                block_type=WorkflowBlock.Type.OVERVIEW, is_visible=True,
+            ).only(*WORKFLOW_OVERVIEW_FIELDS).first(),
         )
         context["is_main_page"] = True
         context["form"] = ContactForm()
@@ -89,10 +98,15 @@ class WorkflowsView(PublicContentMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         site_content = context["site_content"]
-        blocks = list(WorkflowBlock.objects.filter(is_visible=True))
+        blocks = []
+        overview = None
         sections = []
         image_storage = None
-        for block in blocks:
+        for block in WorkflowBlock.objects.filter(is_visible=True):
+            if block.block_type == WorkflowBlock.Type.OVERVIEW:
+                overview = block
+                continue
+            blocks.append(block)
             if block.block_type == WorkflowBlock.Type.HEADING:
                 sections.append(block)
             elif block.block_type == WorkflowBlock.Type.MARKDOWN:
@@ -123,6 +137,7 @@ class WorkflowsView(PublicContentMixin, TemplateView):
             page_title=site_content.effective_workflows_seo_title,
             meta_description=site_content.effective_workflows_seo_description,
             workflow_blocks=blocks,
+            workflow_overview=overview,
             workflow_sections=sections,
             content_updated_at=WorkflowPageState.objects.filter(pk=1).values_list(
                 "content_updated_at", flat=True

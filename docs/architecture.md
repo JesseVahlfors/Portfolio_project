@@ -174,6 +174,11 @@ content update timestamp. The last two queries are independent of block count.
 It does not load revision payloads or check image availability. Images use
 validated Workflow upload keys and the Workflow storage URL builder.
 
+The Workflow Overview is extracted from the same visible-block query and
+rendered at the start of the detailed page. The homepage selects only the
+Overview text in one visibility-filtered query. A PostgreSQL partial unique
+index permits a single Overview row across both visibility states.
+
 Heading blocks provide H2/H3 navigation with stable UUID-based anchors.
 Markdown blocks and paired image companions use their respective scoped
 renderers. The public page uses responsive standard, wide and paired figures.
@@ -224,7 +229,12 @@ serializes writes on the singleton with a three-second acquisition deadline.
 Under that lock the service checks the expected revision and compares the
 live page with the latest snapshot. Version 1 is ordered JSON containing
 every Workflow block, including hidden blocks, original UUIDs, UTC creation
-timestamps, positions, content fields and media keys. The service hashes the
+timestamps, positions, content fields and media keys. Pages containing an
+Overview use version 2 and include its introduction and all three heading and
+description pairs on that row alongside the existing visibility field. Pages
+without an Overview continue to use version 1 so existing snapshots and
+digests retain their original format. Restore and undo accept both versions.
+The service hashes the
 canonical UTF-8 bytes with SHA-256. A changed page, its post-change snapshot
 and the state pointer commit together. No-op edits leave the pointer and
 content timestamp unchanged. Checkpoints share the existing payload and

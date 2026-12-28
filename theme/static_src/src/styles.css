@@ -393,18 +393,26 @@
     outline: var(--focus-ring-dark);
   }
 
-  .home-workflow-grid {
+  .workflow-overview-copy {
+    overflow-wrap: anywhere;
+  }
+
+  .workflow-overview-grid {
     @apply grid gap-4;
   }
 
-  .home-workflow-grid li {
+  .workflow-overview-grid li {
     @apply min-w-0 space-y-2 border p-5;
-    border-color: var(--dark-border);
+    border-color: var(--border-subtle);
     border-radius: var(--radius-md);
+  }
+
+  .home-workflows .workflow-overview-grid li {
+    border-color: var(--dark-border);
     background: var(--dark-card);
   }
 
-  .home-workflow-grid h3 {
+  .workflow-overview-grid h3 {
     @apply font-display text-lg font-bold;
   }
 
@@ -432,7 +440,7 @@
       grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     }
 
-    .home-workflow-grid {
+    .home-workflows .workflow-overview-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 

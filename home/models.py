@@ -774,6 +774,12 @@ def image_is_referenced(name, using):
 WORKFLOW_POSITION_MAX = 1_000_000
 WORKFLOW_POSITION_STEP = 10
 WORKFLOW_IMAGE_PREFIX = "workflow_images/uploads/"
+WORKFLOW_OVERVIEW_FIELDS = (
+    "overview_intro",
+    "overview_heading_1", "overview_description_1",
+    "overview_heading_2", "overview_description_2",
+    "overview_heading_3", "overview_description_3",
+)
 
 
 class WorkflowBlock(models.Model):
@@ -781,6 +787,7 @@ class WorkflowBlock(models.Model):
         HEADING = "heading", "Heading"
         MARKDOWN = "markdown", "Markdown"
         IMAGE = "image", "Image"
+        OVERVIEW = "overview", "Workflow Overview"
 
     class ImageLayout(models.TextChoices):
         STANDARD = "standard", "Standard"
@@ -842,6 +849,28 @@ class WorkflowBlock(models.Model):
     image_layout = models.CharField(
         max_length=8, choices=ImageLayout.choices, blank=True
     )
+    # Database defaults also cover inserts by the previous release before publication.
+    overview_intro = models.CharField(
+        "Introduction", max_length=500, blank=True, default="", db_default=""
+    )
+    overview_heading_1 = models.CharField(
+        "Heading 1", max_length=100, blank=True, default="", db_default=""
+    )
+    overview_description_1 = models.CharField(
+        "Description 1", max_length=300, blank=True, default="", db_default=""
+    )
+    overview_heading_2 = models.CharField(
+        "Heading 2", max_length=100, blank=True, default="", db_default=""
+    )
+    overview_description_2 = models.CharField(
+        "Description 2", max_length=300, blank=True, default="", db_default=""
+    )
+    overview_heading_3 = models.CharField(
+        "Heading 3", max_length=100, blank=True, default="", db_default=""
+    )
+    overview_description_3 = models.CharField(
+        "Description 3", max_length=300, blank=True, default="", db_default=""
+    )
 
     class Meta:
         ordering = ("position", "created_at", "id")
@@ -865,6 +894,10 @@ class WorkflowBlock(models.Model):
                         )
                         & ~models.Q(body_markdown="")
                     )
+                    | models.Q(
+                        block_type="overview", heading_level__isnull=True,
+                        heading_text="", body_markdown="",
+                    )
                 )
                 & models.Q(
                     image_key="", image_alt="", image_caption="", image_layout=""
@@ -884,6 +917,23 @@ class WorkflowBlock(models.Model):
                 ),
                 name="home_workflowblock_fields_match_type",
             ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        models.Q(block_type="overview"),
+                        *(~models.Q(**{field: ""}) for field in WORKFLOW_OVERVIEW_FIELDS),
+                    )
+                    | (
+                        ~models.Q(block_type="overview")
+                        & models.Q(**dict.fromkeys(WORKFLOW_OVERVIEW_FIELDS, ""))
+                    )
+                ),
+                name="home_workflowblock_overview_fields",
+            ),
+            models.UniqueConstraint(
+                fields=("block_type",), condition=models.Q(block_type="overview"),
+                name="home_workflowblock_one_overview",
+            ),
         ]
 
     @property
@@ -891,6 +941,14 @@ class WorkflowBlock(models.Model):
         if self.block_type == self.Type.HEADING:
             return f"wf-section-{self.pk}"
         return None
+
+    @property
+    def overview_items(self):
+        return (
+            (self.overview_heading_1, self.overview_description_1),
+            (self.overview_heading_2, self.overview_description_2),
+            (self.overview_heading_3, self.overview_description_3),
+        )
 
     @classmethod
     def next_position(cls, *, using=None) -> int:
@@ -973,6 +1031,10 @@ class WorkflowBlock(models.Model):
             if self.image_layout == self.ImageLayout.PAIRED:
                 allowed.add("body_markdown")
                 markdown_mode = WorkflowMarkdownMode.IMAGE_COMPANION
+        elif self.block_type == self.Type.OVERVIEW:
+            required_text = WORKFLOW_OVERVIEW_FIELDS
+            allowed = set(required_text)
+            markdown_mode = None
         else:
             if errors:
                 raise ValidationError(errors)
@@ -992,6 +1054,7 @@ class WorkflowBlock(models.Model):
             "image_alt",
             "image_caption",
             "image_layout",
+            *WORKFLOW_OVERVIEW_FIELDS,
         ):
             if field not in allowed and getattr(self, field) not in ("", None):
                 errors[field] = ValidationError(

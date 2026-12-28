@@ -77,7 +77,7 @@ class ProjectRouteTests(TestCase):
         )
 
     def test_home_and_project_listing_keep_their_public_links(self):
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(4):
             response = self.client.get("/")
         self.assertContains(response, 'hx-post="/contact/"')
         self.assertContains(response, 'href="/projects/JSON-Parser/"')

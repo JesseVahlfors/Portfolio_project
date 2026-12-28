@@ -537,6 +537,13 @@ def add_block(
 
     def propose(blocks, key):
         block = WorkflowBlock(id=block_id, block_type=block_type, **fields)
+        if block.block_type == WorkflowBlock.Type.OVERVIEW:
+            if any(row.block_type == block.block_type for row in blocks.values()):
+                raise ValidationError(
+                    "An overview already exists. Edit the existing Workflow Overview."
+                )
+            if block.position is None:
+                block.position = 0
         if block.position is None:
             block.position = WorkflowBlock.next_position(using=using)
         if key is not None:
