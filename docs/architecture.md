@@ -172,15 +172,15 @@ its references against live blocks and retained history.
 ### Public AI Workflows page
 
 The public `/ai-workflows/` view loads the existing shared profile and site
-content, the visible current blocks in model order, and the page state's
+content, the visible detailed blocks in model order, and the page state's
 content update timestamp. The last two queries are independent of block count.
 It does not load revision payloads or check image availability. Images use
 validated Workflow upload keys and the Workflow storage URL builder.
 
-The Workflow Overview is extracted from the same visible-block query and
-rendered at the start of the detailed page. The homepage selects only the
-Overview text in one visibility-filtered query. A PostgreSQL partial unique
-index permits a single Overview row across both visibility states.
+The homepage selects the visible Workflow Overview text in one query for its
+teaser. A PostgreSQL partial unique index permits a single Overview row across
+both visibility states. The detailed page shows its empty state when there
+are no visible detailed blocks.
 
 Heading blocks provide H2/H3 navigation with stable UUID-based anchors.
 Markdown blocks and paired image companions use their respective scoped
