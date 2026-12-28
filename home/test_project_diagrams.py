@@ -124,35 +124,61 @@ def test_owner_can_edit_project_diagram_and_switch_or_clear_selection(
     owner = django_user_model.objects.create_superuser("owner")
     client.force_login(owner)
     project = Project.objects.create(
-        title="First project", date_completed=date(2025, 6, 1)
+        title="First project", date_completed=date(2025, 6, 1), is_featured=True
     )
     other = Project.objects.create(
-        title="Second project", date_completed=date(2025, 6, 2)
+        title="Second project",
+        date_completed=date(2025, 6, 2),
+        diagram_1_image=diagram_upload(),
+        diagram_1_label="Second diagram",
+        diagram_1_alt="Second diagram alt text",
     )
     edit_project = reverse("admin:home_project_change", args=[project.pk])
     edit_site = reverse("admin:home_sitecontent_change", args=[1])
-    data = model_to_dict(project, fields=("title", "date_completed", "slug"))
+    data = model_to_dict(
+        project, fields=("title", "date_completed", "slug", "is_featured")
+    )
     data.update(diagram_1_image=diagram_upload(), diagram_1_label="Owner diagram")
     assert (
         b"Enter this text for the diagram." in client.post(edit_project, data).content
     )
-    data.update(diagram_1_image=diagram_upload(), diagram_1_alt="Diagram alt text")
+    upload = diagram_upload()
+    expected_content = upload.read()
+    upload.seek(0)
+    data.update(diagram_1_image=upload, diagram_1_alt="Diagram alt text")
     assert client.post(edit_project, data).status_code == 302
     project.refresh_from_db()
     assert project.diagram_1_image.name.startswith("project_diagrams/uploads/")
+    with project.diagram_1_image.open("rb") as stored:
+        assert stored.read() == expected_content
 
     site_data = {
         key: value or ""
         for key, value in model_to_dict(SiteContent.get_content()).items()
     }
-    for selected in (project.pk, other.pk, ""):
+    for selected in (project, other, None):
+        selected_id = selected.pk if selected else ""
         assert (
             client.post(
-                edit_site, site_data | {"home_proof_project": selected}
+                edit_site, site_data | {"home_proof_project": selected_id}
             ).status_code
             == 302
         )
-        assert SiteContent.get_content().home_proof_project_id == (selected or None)
+        assert SiteContent.get_content().home_proof_project_id == (selected_id or None)
+
+        homepage = client.get("/")
+        assert homepage.status_code == 200
+        hero = homepage.content.decode().split('id="projects"', 1)[0]
+        if selected:
+            assert f'href="{selected.get_absolute_url()}">Read the case study' in hero
+            assert f'id="proof-heading">{selected.title}</h2>' in hero
+            assert f'src="{selected.diagram_1_image.url}"' in hero
+            unselected = other if selected == project else project
+            assert unselected.diagram_1_image.url not in hero
+        else:
+            assert 'href="#projects">See featured work' in hero
+            assert 'id="proof-heading"' not in hero
+        assert homepage.context["projects"] == [project]
 
     bot = django_user_model.objects.create_user("workflow-bot", is_staff=True)
     bot.user_permissions.set(
@@ -202,6 +228,7 @@ def test_upload_validation_and_rollback_preserve_the_referenced_image():
     call_command("list_orphaned_project_diagram_uploads", stdout=inventory)
     assert rolled_back in inventory.getvalue().splitlines()
     assert original not in inventory.getvalue().splitlines()
+    assert storage.exists(rolled_back)
     project.diagram_1_image = ""
     project.save(update_fields=["diagram_1_image"])
     project.refresh_from_db()
@@ -258,5 +285,61 @@ def test_cutover_preserves_projects_and_site_copy(client, tracker_exists, monkey
                 assert name.encode() in client.get(current.get_absolute_url()).content
         else:
             assert current.diagrams == []
+    finally:
+        MigrationExecutor(connection).migrate(latest)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_reversing_seeded_proof_preserves_previous_rows_and_storage(monkeypatch):
+    before = [("home", "0024_sitecontent_workflows_seo_description_and_more")]
+    seeded = [("home", "0025_project_proof")]
+    executor = MigrationExecutor(connection)
+    latest = executor.loader.graph.leaf_nodes()
+
+    def forbid_media_change(*args, **kwargs):
+        pytest.fail("Project proof migrations must not write or delete media files.")
+
+    monkeypatch.setattr(FileSystemStorage, "save", forbid_media_change)
+    monkeypatch.setattr(FileSystemStorage, "delete", forbid_media_change)
+    try:
+        state = executor.migrate(before)
+        old_projects = state.apps.get_model("home", "Project").objects
+        old_site = state.apps.get_model("home", "SiteContent").objects
+        tracker = old_projects.create(
+            title="Published tracker",
+            slug="job-application-tracker",
+            date_completed=date(2025, 6, 1),
+            detail_description="Published case study",
+            image="project_images/tracker.png",
+            is_featured=True,
+        )
+        old_site.update_or_create(
+            pk=1, defaults={"home_projects_heading": "Published work"}
+        )
+        project_before = old_projects.values().get(pk=tracker.pk)
+        site_before = old_site.values().get(pk=1)
+
+        state = MigrationExecutor(connection).migrate(seeded)
+        seeded_project = state.apps.get_model("home", "Project").objects.get(
+            pk=tracker.pk
+        )
+        seeded_site = state.apps.get_model("home", "SiteContent").objects.get(pk=1)
+        assert seeded_project.diagram_1_image and seeded_project.diagram_2_image
+        assert seeded_site.home_proof_project_id == tracker.pk
+
+        state = MigrationExecutor(connection).migrate(before)
+        reverted_projects = state.apps.get_model("home", "Project").objects
+        reverted_site = state.apps.get_model("home", "SiteContent").objects
+        assert reverted_projects.values().get(pk=tracker.pk) == project_before
+        assert reverted_site.values().get(pk=1) == site_before
+        with connection.cursor() as cursor:
+            project_columns = connection.introspection.get_table_description(
+                cursor, "home_project"
+            )
+            site_columns = connection.introspection.get_table_description(
+                cursor, "home_sitecontent"
+            )
+        assert not any(column.name.startswith("diagram_") for column in project_columns)
+        assert "home_proof_project_id" not in {column.name for column in site_columns}
     finally:
         MigrationExecutor(connection).migrate(latest)
