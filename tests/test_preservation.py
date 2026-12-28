@@ -142,8 +142,6 @@ class ProjectRouteTests(TestCase):
 
     def test_case_study_diagrams_render_only_on_the_case_study(self):
         template = "home/partials/project_diagram.html"
-        response = self.client.get(self.case_study.get_absolute_url())
-        self.assertTemplateUsed(response, template)
         diagrams = (
             (
                 "home/diagrams/application-architecture.png",
@@ -158,6 +156,16 @@ class ProjectRouteTests(TestCase):
                 "Conceptual automated verification flow for a code change.",
             ),
         )
+        for slot, (path, alt, caption) in enumerate(diagrams, start=1):
+            prefix = f"diagram_{slot}"
+            Project.objects.filter(pk=self.case_study.pk).update(**{
+                f"{prefix}_image": path,
+                f"{prefix}_alt": alt,
+                f"{prefix}_caption": caption,
+                f"{prefix}_label": ("Architecture", "Verification")[slot - 1],
+            })
+        response = self.client.get(self.case_study.get_absolute_url())
+        self.assertTemplateUsed(response, template)
         for path, alt, caption in diagrams:
             with self.subTest(path=path):
                 self.assertIsNotNone(finders.find(path))

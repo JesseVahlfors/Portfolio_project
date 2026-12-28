@@ -249,3 +249,23 @@ readiness, initial content approval, provisioning, manual deployment and
 post-deploy checks are outstanding until separately recorded by the owner.
 Final visual design and the optional isolated agent experiment are separate
 from software acceptance. See the [editor guide](docs/workflow-editor.md).
+
+## Homepage proof and project diagrams
+
+Migration `home.0025_project_proof` assigns the existing Job Application Tracker
+when present and records the two published static diagrams in its new slots.
+Standard static collection publishes those files. The migration does not copy
+files to media storage. Apply this migration before the separate Workflow
+Overview change (M8-T05), which should depend on this migration when it lands.
+
+After the owner authorizes a deploy, verify the homepage case-study link, both
+proof figures, the tracker detail, and the lead featured card. In Django admin,
+edit the two ordered slots under Project and choose or clear the proof project
+under Site Content. A selected project with a reachable detail page keeps the
+case-study CTA if its images are unavailable. With an empty or deleted selection,
+the featured-work CTA is used.
+
+Replacing or clearing an uploaded diagram retains its old file, including across
+a transaction rollback. `python manage.py list_orphaned_project_diagram_uploads`
+reports unreferenced uploads for operator review. Recheck references and backups
+before removing any object. The bundled diagrams are managed through static files.

@@ -95,6 +95,7 @@ class SiteContentAdmin(ModelPermissionAdminMixin, admin.ModelAdmin):
                     "home_projects_intro",
                     "home_contact_heading",
                     "home_contact_intro",
+                    "home_proof_project",
                 )
             },
         ),
@@ -187,6 +188,14 @@ class ProjectAdmin(
                     "skills",
                 )
             },
+        ),
+        (
+            "Diagram 1",
+            {"fields": ("diagram_1_label", "diagram_1_image", "diagram_1_caption", "diagram_1_alt")},
+        ),
+        (
+            "Diagram 2",
+            {"fields": ("diagram_2_label", "diagram_2_image", "diagram_2_caption", "diagram_2_alt")},
         ),
         (
             "External links",

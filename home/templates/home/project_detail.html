@@ -22,7 +22,7 @@
     </div>
   </header>
 
-  {% if project.image or project_body or skills or project.slug == "job-application-tracker" %}
+  {% if project.image or project_body or skills or diagrams %}
   <div class="shell-container reading-layout{% if reading_sections %} reading-layout-with-contents{% endif %}">
     {% include 'home/components/reading_contents.html' with sections=reading_sections label='Project sections' only %}
     <div class="reading-body">
@@ -30,13 +30,13 @@
         <img src="{{ project.image.url }}" alt="{{ project.title }}" class="reading-project-image">
       {% endif %}
 
-      {% if project_body or project.slug == "job-application-tracker" %}
+      {% if project_body or diagrams %}
         <section class="reading-prose" aria-labelledby="project-overview">
           <p id="project-overview" class="reading-overview">Project overview</p>
           {% if project_body %}<div class="markdown-content">{{ project_body }}</div>{% endif %}
-          {% if project.slug == "job-application-tracker" %}
-            {% include 'home/partials/project_diagram.html' only %}
-          {% endif %}
+          {% for diagram in diagrams %}
+            {% include 'home/partials/project_diagram.html' with diagram=diagram only %}
+          {% endfor %}
         </section>
       {% endif %}
 

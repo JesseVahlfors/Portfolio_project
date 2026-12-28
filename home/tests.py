@@ -11,7 +11,7 @@ from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
-from .models import Profile, Project
+from .models import Profile, Project, SiteContent
 
 
 class BaseTestWithTempMedia(TestCase):
@@ -167,6 +167,7 @@ class ProjectViewTests(BaseTestWithTempMedia):
             list_summary="Editable case study summary",
             skills=" Node.js, , PostgreSQL ",
         )
+        SiteContent.objects.filter(pk=1).update(home_proof_project=tracker)
 
         with self.assertNumQueries(3):
             homepage = self.client.get(reverse("home/main_page"))
@@ -182,15 +183,27 @@ class ProjectViewTests(BaseTestWithTempMedia):
 
     def test_homepage_keeps_both_proof_panels_visible_before_javascript(self):
         Project.objects.all().update(is_featured=False)
+        project = Project.objects.create(
+            title="A case study", date_completed="2025-03-02",
+            diagram_1_image="home/diagrams/application-architecture.png",
+            diagram_1_label="Architecture",
+            diagram_1_alt="Application architecture",
+            diagram_1_caption="Conceptual application architecture",
+            diagram_2_image="home/diagrams/automated-verification.png",
+            diagram_2_label="Verification",
+            diagram_2_alt="Automated verification",
+            diagram_2_caption="Conceptual automated verification",
+        )
+        SiteContent.objects.filter(pk=1).update(home_proof_project=project)
         homepage = self.client.get(reverse("home/main_page"))
 
-        self.assertContains(homepage, '<div id="architecture" data-proof-panel>')
-        self.assertContains(homepage, '<div id="verification" data-proof-panel>')
+        self.assertContains(homepage, '<div id="proof-panel-1" data-proof-panel>')
+        self.assertContains(homepage, '<div id="proof-panel-2" data-proof-panel>')
+        self.assertContains(homepage, 'data-proof-tabs hidden')
         self.assertContains(homepage, "Conceptual application architecture")
         self.assertContains(homepage, "Conceptual automated verification")
         self.assertContains(homepage, "No featured projects yet.")
-        self.assertContains(homepage, 'href="#projects">See featured work')
-        self.assertNotContains(homepage, "Read the case study")
+        self.assertContains(homepage, f'href="{project.get_absolute_url()}">Read the case study')
 
     def test_projects_page_returns_200(self):
         response = self.client.get(reverse("home/projects"))

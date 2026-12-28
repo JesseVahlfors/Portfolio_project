@@ -1,27 +1,10 @@
-{% load static %}
-{% if not diagram or diagram == "architecture" %}
 <figure class="mt-6">
   <img
-    src="{% static 'home/diagrams/application-architecture.png' %}"
-    alt="The browser sends a session cookie to the REST API, which checks the session and accesses the database."
-    width="960"
-    height="720"
+    src="{{ diagram.url }}"
+    alt="{{ diagram.alt }}"
+    {% if diagram.bundled %}width="960" height="720"{% endif %}
     loading="lazy"
     class="block h-auto max-w-full"
   >
-  <figcaption class="mt-2">Conceptual application architecture and session authentication boundary.</figcaption>
+  {% if diagram.caption %}<figcaption class="mt-2">{{ diagram.caption }}</figcaption>{% endif %}
 </figure>
-{% endif %}
-{% if not diagram or diagram == "verification" %}
-<figure class="mt-6">
-  <img
-    src="{% static 'home/diagrams/automated-verification.png' %}"
-    alt="A code change triggers backend, frontend, and end-to-end browser checks, which feed into the verification results."
-    width="960"
-    height="720"
-    loading="lazy"
-    class="block h-auto max-w-full"
-  >
-  <figcaption class="mt-2">Conceptual automated verification flow for a code change.</figcaption>
-</figure>
-{% endif %}

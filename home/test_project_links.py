@@ -262,8 +262,10 @@ def test_link_metadata_migration_preserves_all_project_values():
                 is_featured=True,
             )
         before = list(OldProject.objects.order_by("pk").values())
-        MigrationExecutor(connection).migrate(new_target)
-        assert list(Project.objects.order_by("pk").values()) == before
+        executor = MigrationExecutor(connection)
+        executor.migrate(new_target)
+        MigratedProject = executor.loader.project_state(new_target).apps.get_model("home", "Project")
+        assert list(MigratedProject.objects.order_by("pk").values()) == before
 
         executor = MigrationExecutor(connection)
         executor.migrate(old_target)
