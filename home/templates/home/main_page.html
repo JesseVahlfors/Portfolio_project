@@ -2,7 +2,7 @@
 {% load static markdown_tags %}
 
 {% block scripts %}
-  <script src="{% static 'js/home-proof.js' %}" defer></script>
+  {% if proof_diagrams|length > 1 %}<script src="{% static 'js/home-proof.js' %}" defer></script>{% endif %}
   {% if contact_challenge_available %}
     <script src="https://www.google.com/recaptcha/api.js" defer></script>
   {% endif %}
@@ -10,7 +10,7 @@
 
 {% block content %}
 <div class="homepage">
-  <section id="home" class="shell-container home-section home-hero" aria-labelledby="home-heading">
+  <section id="home" class="shell-container home-section home-hero{% if proof_diagrams %} home-hero-with-proof{% endif %}" aria-labelledby="home-heading">
     <div class="space-y-5">
       {% if profile_name %}
         <p class="home-eyebrow">{{ profile_name }} · {{ profile.effective_professional_role }}</p>
@@ -18,8 +18,8 @@
       <h1 id="home-heading" class="home-headline">{% if not profile_name %}Welcome to my portfolio{% elif hero_headline %}{{ hero_headline }}{% else %}Hey, I'm {{ profile_name }}{% endif %}</h1>
       {% if profile_intro %}<p class="max-w-prose text-lg">{{ profile_intro }}</p>{% endif %}
       <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-        {% if tracker %}
-          <a class="home-button" href="{{ tracker.get_absolute_url }}">Read the case study</a>
+        {% if proof_url %}
+          <a class="home-button" href="{{ proof_url }}">Read the case study</a>
         {% else %}
           <a class="home-button" href="#projects">See featured work</a>
         {% endif %}
@@ -32,7 +32,9 @@
         </div>
       {% endif %}
     </div>
-    {% include "home/partials/home_proof.html" %}
+    {% if proof_diagrams %}
+      {% include "home/partials/home_proof.html" with project=proof_project diagrams=proof_diagrams only %}
+    {% endif %}
   </section>
 
   <section id="projects" class="home-section home-section-bordered" aria-labelledby="projects-heading">
@@ -43,7 +45,7 @@
       </div>
       <ul class="home-projects" role="list">
         {% for project in projects %}
-          {% include "home/components/project_card.html" with project=project lead=forloop.first only %}
+          {% include "home/components/project_card.html" with project=project lead=forloop.first lead_diagram=lead_diagram only %}
         {% empty %}
           <li>No featured projects yet.</li>
         {% endfor %}

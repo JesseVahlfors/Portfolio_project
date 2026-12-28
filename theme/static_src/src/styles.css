@@ -233,6 +233,10 @@
     align-items: center;
   }
 
+  .home-hero:not(.home-hero-with-proof) > div {
+    max-inline-size: 46rem;
+  }
+
   .home-headline,
   .home-heading,
   .home-card-heading {
@@ -298,12 +302,14 @@
   }
 
   .home-proof-tabs:not([hidden]) {
-    @apply mt-4 flex gap-1;
+    @apply mt-4 flex flex-wrap gap-1;
     border-block-end: 1px solid var(--border-strong);
   }
 
   .home-proof-tabs button {
     @apply min-h-11 border-b-2 border-transparent px-2 text-sm font-semibold sm:px-4;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
   }
 
   .home-proof-tabs button:hover {
@@ -417,7 +423,7 @@
   }
 
   @media (width > 1020px) {
-    .home-hero,
+    .home-hero-with-proof,
     .home-contact {
       grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     }

@@ -44,6 +44,7 @@ def contact_challenge_context():
 
 class MainView(PublicContentMixin, TemplateView):
     template_name = "home/main_page.html"
+    with_proof_project = True
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -61,10 +62,20 @@ class MainView(PublicContentMixin, TemplateView):
         projects = list(
             Project.objects.filter(is_featured=True).order_by("-date_completed", "-pk")[:3]
         )
-        context["projects"] = projects
-        context["tracker"] = next(
-            (project for project in projects if project.slug == "job-application-tracker"),
-            None,
+        proof_project = site_content.home_proof_project
+        lead = projects[0] if projects else None
+        proof_url = proof_project.public_detail_url if proof_project else ""
+        proof_diagrams = proof_project.diagrams if proof_url else []
+        lead_diagram = None
+        if lead and not lead.image:
+            lead_diagrams = proof_diagrams if proof_url and lead == proof_project else lead.diagrams
+            lead_diagram = lead_diagrams[0] if lead_diagrams else None
+        context.update(
+            projects=projects,
+            proof_project=proof_project,
+            proof_url=proof_url,
+            proof_diagrams=proof_diagrams,
+            lead_diagram=lead_diagram,
         )
         context["is_main_page"] = True
         context["form"] = ContactForm()
@@ -157,6 +168,7 @@ class ProjectDetailView(PublicContentMixin, DetailView):
         context["is_main_page"] = False
 
         context["skills"] = project.skill_tags
+        context["diagrams"] = project.diagrams
         context["project_body"], context["reading_sections"] = render_project_reading(
             project.detail_description
         )

@@ -14,10 +14,12 @@ SECTION_COPY_FIELDS = (
 class PublicContentMixin:
     """Load shared editorial content for full public pages only."""
 
+    with_proof_project = False
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         profile = Profile.objects.first()
-        site_content = SiteContent.get_content()
+        site_content = SiteContent.get_content(with_proof_project=self.with_proof_project)
         defaults = SiteContent()
         profile_name = (profile.name or "").strip() if profile else ""
         role = (

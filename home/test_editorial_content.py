@@ -271,6 +271,8 @@ def test_admin_groupings_and_sitecontent_restrictions(admin_client):
         "Basic information",
         "Project card",
         "Project detail",
+        "Diagram 1",
+        "Diagram 2",
         "External links",
         "SEO",
     ]
@@ -534,7 +536,9 @@ def test_postgres_migration_from_0018_preserves_synthetic_records_without_hooks(
         assert migrated_profile.professional_role == DEFAULT_PROFESSIONAL_ROLE
         assert migrated_profile.hero_headline == ""
 
-        migrated_project = Project.objects.get(pk=project.pk)
+        migrated_apps = executor.loader.project_state(migrate_to).apps
+        MigratedProject = migrated_apps.get_model("home", "Project")
+        migrated_project = MigratedProject.objects.get(pk=project.pk)
         assert migrated_project.title == "JSON Parser"
         assert migrated_project.slug == "JSON-Parser"
         assert migrated_project.date_completed == date(2025, 2, 14)
@@ -556,7 +560,6 @@ def test_postgres_migration_from_0018_preserves_synthetic_records_without_hooks(
         assert migrated_project.seo_title == ""
         assert migrated_project.seo_description == ""
 
-        migrated_apps = executor.loader.project_state(migrate_to).apps
         MigratedSiteContent = migrated_apps.get_model("home", "SiteContent")
         seeded = MigratedSiteContent.objects.get(pk=SiteContent.SINGLETON_PK)
         assert seeded.home_about_heading == DEFAULT_HOME_ABOUT_HEADING

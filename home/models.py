@@ -10,7 +10,7 @@ from django.core.validators import (
     RegexValidator,
 )
 from django.db import models, router, transaction
-from django.urls import reverse
+from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -20,6 +20,13 @@ from .markdown import (
     validate_workflow_markdown,
 )
 from .profile_images import delete_image, prepare_profile_upload
+from .project_diagrams import (
+    DIAGRAM_SLOTS,
+    DIAGRAM_UPLOAD_DIRECTORY,
+    DiagramImageField,
+    diagram_figures,
+    validate_diagram,
+)
 from .project_links import PROJECT_LINK_MAX_LENGTH, validate_project_link
 from .validators import validate_pending_image
 
@@ -428,6 +435,16 @@ class SiteContent(models.Model):
         ),
     )
 
+    home_proof_project = models.ForeignKey(
+        "Project",
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="+",
+        verbose_name="Homepage proof project",
+        help_text="Select any project. Clear the selection to hide the proof card.",
+    )
+
     workflows_seo_title = models.CharField(
         max_length=SEO_TITLE_LIMIT,
         blank=True,
@@ -454,9 +471,12 @@ class SiteContent(models.Model):
         ]
 
     @classmethod
-    def get_content(cls) -> "SiteContent":
+    def get_content(cls, *, with_proof_project=False) -> "SiteContent":
         """Return the singleton row, or an unsaved default instance without writing."""
-        instance = cls.objects.filter(pk=cls.SINGLETON_PK).first()
+        content = cls.objects.filter(pk=cls.SINGLETON_PK)
+        if with_proof_project:
+            content = content.select_related("home_proof_project")
+        instance = content.first()
         if instance is not None:
             return instance
         return cls(pk=cls.SINGLETON_PK)
@@ -578,6 +598,16 @@ class Project(models.Model):
         help_text="Optional thumbnail image for the project page or project list.",
     )
 
+    diagram_1_label = models.CharField(max_length=60, blank=True)
+    diagram_1_image = DiagramImageField(upload_to=DIAGRAM_UPLOAD_DIRECTORY, blank=True)
+    diagram_1_caption = models.CharField(max_length=300, blank=True)
+    diagram_1_alt = models.CharField(max_length=300, blank=True, verbose_name="Diagram 1 alt text")
+
+    diagram_2_label = models.CharField(max_length=60, blank=True)
+    diagram_2_image = DiagramImageField(upload_to=DIAGRAM_UPLOAD_DIRECTORY, blank=True)
+    diagram_2_caption = models.CharField(max_length=300, blank=True)
+    diagram_2_alt = models.CharField(max_length=300, blank=True, verbose_name="Diagram 2 alt text")
+
     # Project detail page
     hero_text = models.TextField(
         blank=True,
@@ -655,6 +685,17 @@ class Project(models.Model):
         return reverse("home/project_detail", args=[self.slug])
 
     @property
+    def public_detail_url(self):
+        try:
+            return self.get_absolute_url() if self.slug else ""
+        except NoReverseMatch:
+            return ""
+
+    @property
+    def diagrams(self):
+        return diagram_figures(self)
+
+    @property
     def skill_tags(self) -> list[str]:
         return [skill.strip() for skill in (self.skills or "").split(",") if skill.strip()]
 
@@ -676,6 +717,8 @@ class Project(models.Model):
             validate_markdown_size(self.detail_description)
         except ValidationError as error:
             errors["detail_description"] = error.error_list
+        for slot in DIAGRAM_SLOTS:
+            errors.update(validate_diagram(self, slot))
         if errors:
             raise ValidationError(errors)
 
@@ -689,6 +732,15 @@ class Project(models.Model):
         )
         if update_fields is None or "image" in update_fields:
             validate_pending_image(self.image)
+        errors = {}
+        for slot in DIAGRAM_SLOTS:
+            fields = (f"{slot}_image", f"{slot}_label", f"{slot}_alt", f"{slot}_caption")
+            if set(fields).isdisjoint(self.get_deferred_fields()) and (
+                update_fields is None or not update_fields.isdisjoint(fields)
+            ):
+                errors.update(validate_diagram(self, slot))
+        if errors:
+            raise ValidationError(errors)
 
         if not self.slug:
             base_slug = slugify(self.title) or "project"
@@ -710,10 +762,12 @@ class Project(models.Model):
 
 
 def image_is_referenced(name, using):
-    """Both image fields use the same default storage namespace."""
+    """Check the image fields that use the default storage namespace."""
     return (
         Profile._base_manager.using(using).filter(profile_image=name).exists()
-        or Project._base_manager.using(using).filter(image=name).exists()
+        or Project._base_manager.using(using).filter(
+            models.Q(image=name) | models.Q(diagram_1_image=name) | models.Q(diagram_2_image=name)
+        ).exists()
     )
 
 

@@ -1,15 +1,16 @@
 <div class="home-card home-proof" data-proof>
-  <h2 class="home-card-heading" id="proof-heading">Job Application Tracker</h2>
-  <div class="home-proof-tabs" aria-labelledby="proof-heading" data-proof-tabs hidden>
-    <button id="architecture-tab" type="button" data-panel="architecture">Architecture</button>
-    <button id="verification-tab" type="button" data-panel="verification">Verification</button>
-  </div>
-  <div id="architecture" data-proof-panel>
-    <h3 class="home-eyebrow" data-proof-heading>Architecture</h3>
-    {% include "home/partials/project_diagram.html" with diagram="architecture" only %}
-  </div>
-  <div id="verification" data-proof-panel>
-    <h3 class="home-eyebrow" data-proof-heading>Verification</h3>
-    {% include "home/partials/project_diagram.html" with diagram="verification" only %}
-  </div>
+  <h2 class="home-card-heading" id="proof-heading">{{ project.title }}</h2>
+  {% if diagrams|length > 1 %}
+    <div class="home-proof-tabs" aria-labelledby="proof-heading" data-proof-tabs hidden>
+      {% for diagram in diagrams %}
+        <button id="proof-tab-{{ forloop.counter }}" type="button" data-panel="proof-panel-{{ forloop.counter }}">{{ diagram.label }}</button>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% for diagram in diagrams %}
+    <div id="proof-panel-{{ forloop.counter }}" data-proof-panel>
+      <h3 class="home-eyebrow" data-proof-heading>{{ diagram.label }}</h3>
+      {% include "home/partials/project_diagram.html" with diagram=diagram only %}
+    </div>
+  {% endfor %}
 </div>

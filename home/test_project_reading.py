@@ -25,13 +25,19 @@ def test_project_contents_matches_stable_heading_targets_and_preserves_media(cli
     )
     project = Project.objects.create(
         title="Tracker",
-        slug="job-application-tracker",
+        slug="reading-example",
         date_completed=date(2025, 6, 1),
         detail_description=source,
         image="project_images/local.png",
         link="/JSON_parser/",
         project_github="https://example.test/source",
         pypi_url="https://example.test/package",
+        diagram_1_image="home/diagrams/application-architecture.png",
+        diagram_1_label="Architecture",
+        diagram_1_alt="Application architecture",
+        diagram_2_image="home/diagrams/automated-verification.png",
+        diagram_2_label="Verification",
+        diagram_2_alt="Automated verification",
     )
     response = client.get(project.get_absolute_url())
     assert response.status_code == 200

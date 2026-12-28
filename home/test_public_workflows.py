@@ -252,6 +252,7 @@ def test_timestamp_anchor_restore_and_seo(client, django_user_model):
 @pytest.mark.django_db(transaction=True)
 def test_additive_seo_migration_preserves_existing_rows():
     prior = ("home", "0023_workflow_page_history")
+    seo = ("home", "0024_sitecontent_workflows_seo_description_and_more")
     executor = MigrationExecutor(connection)
     latest = executor.loader.graph.leaf_nodes()
     try:
@@ -260,8 +261,10 @@ def test_additive_seo_migration_preserves_existing_rows():
         site = old.get_model("home", "SiteContent")
         site.objects.update_or_create(pk=1, defaults={"home_seo_title": "Existing SEO"})
         before = site.objects.values().get(pk=1)
-        MigrationExecutor(connection).migrate(latest)
-        after = SiteContent.objects.values().get(pk=1)
+        executor = MigrationExecutor(connection)
+        executor.migrate([seo])
+        migrated_site = executor.loader.project_state([seo]).apps.get_model("home", "SiteContent")
+        after = migrated_site.objects.values().get(pk=1)
         assert after.pop("workflows_seo_title") == ""
         assert after.pop("workflows_seo_description") == ""
         assert after == before

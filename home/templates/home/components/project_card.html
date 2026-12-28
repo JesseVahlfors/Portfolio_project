@@ -9,13 +9,15 @@
         </ul>
       {% endif %}
     {% endwith %}
-    <a class="home-link self-start" href="{{ project.get_absolute_url }}">Project details<span class="sr-only"> for {{ project.title }}</span></a>
+    {% with details_url=project.public_detail_url %}
+      {% if details_url %}<a class="home-link self-start" href="{{ details_url }}">Project details<span class="sr-only"> for {{ project.title }}</span></a>{% endif %}
+    {% endwith %}
   </div>
   {% if project.image %}
     <img class="home-project-media" src="{{ project.image.url }}" alt="" loading="lazy" decoding="async">
-  {% elif lead and project.slug == "job-application-tracker" %}
+  {% elif lead and lead_diagram %}
     <div class="home-project-diagram">
-      {% include "home/partials/project_diagram.html" with diagram="architecture" only %}
+      {% include "home/partials/project_diagram.html" with diagram=lead_diagram only %}
     </div>
   {% endif %}
 </li>
