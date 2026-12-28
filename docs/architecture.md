@@ -6,6 +6,9 @@ verification](../readme.md#installation) for the development workflow and
 
 ## Requests and content
 
+See [public editorial ownership](editorial-ownership.md) for admin fields,
+permissions, and the visual refresh checklist.
+
 - [Project URL routing](../portfolio_project/urls.py) delegates the portfolio
   pages to [home](../home/urls.py), exposes Django admin, and mounts the JSON
   parser and compression demos as separate apps.
