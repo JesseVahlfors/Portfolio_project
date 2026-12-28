@@ -280,6 +280,12 @@ def test_type_forms_render_raw_html_with_intact_save_controls(
         )
         assert "expected_revision" in names
         assert "_saveasnew" not in names and "deletelink" not in body
+        if fields == set(OVERVIEW):
+            messages = (
+                "Saving updates the homepage AI Workflows section immediately.",
+                "Show this overview in the homepage AI Workflows section.",
+            )
+            assert [message for message in messages if message not in body] == []
         if path == url("change", overview_id):
             assert body.count("&lt;title&gt;") == len(OVERVIEW)
     assert f"wf-section-{heading_id}".encode() in client.get(url("changelist")).content

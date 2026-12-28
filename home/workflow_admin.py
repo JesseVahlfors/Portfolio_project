@@ -90,7 +90,7 @@ class BlockForm(RevisionForm):
             )
         self.fields["is_visible"].help_text = "Show this block on the public page."
         if block_type == Type.OVERVIEW:
-            self.fields["is_visible"].help_text = "Show on the homepage and AI Workflows."
+            self.fields["is_visible"].help_text = "Show this overview in the homepage AI Workflows section."
             for name in WORKFLOW_OVERVIEW_FIELDS:
                 field = self.fields[name]
                 field.required = True
