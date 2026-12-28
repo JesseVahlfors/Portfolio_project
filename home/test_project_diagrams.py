@@ -13,6 +13,7 @@ from django.forms.models import model_to_dict
 from django.test import Client
 from django.urls import reverse
 from PIL import Image
+from pytest_django.asserts import assertContains
 
 from .models import Project, SiteContent
 
@@ -238,11 +239,27 @@ def test_admin_diagram_replacement_and_clear_reach_both_public_pages(admin_clien
                 assert f"data-proof-heading>{label}</h3>" in body
         previous_url, previous_caption, previous_alt = image_url, caption, alt
 
+    second_label = "Indigo verification"
+    data.update(diagram_2_label=second_label, diagram_2_alt="Indigo verification diagram")
     assert admin_client.post(
-        edit_project, data | {"diagram_1_image-clear": "on"}
+        edit_project, data | {"diagram_2_image": diagram_upload()}
+    ).status_code == 302
+    homepage = public.get("/")
+    for slot, tab_label in enumerate((data["diagram_1_label"], second_label), start=1):
+        assertContains(
+            homepage,
+            f'<button id="proof-tab-{slot}" type="button" '
+            f'data-panel="proof-panel-{slot}">{tab_label}</button>',
+            count=1,
+            html=True,
+        )
+
+    assert admin_client.post(
+        edit_project, data | {"diagram_1_image-clear": "on", "diagram_2_image-clear": "on"}
     ).status_code == 302
     project.refresh_from_db()
     assert not project.diagram_1_image
+    assert not project.diagram_2_image
     assert SiteContent.get_content().home_proof_project_id == project.pk
     for path in paths:
         response = public.get(path)

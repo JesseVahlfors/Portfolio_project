@@ -17,7 +17,7 @@ Replace an image by uploading a new one and withdraw it with the image field's
 clear control. The lead featured card uses its project thumbnail when present
 and can otherwise use its first usable diagram.
 
-Clearing the Overview's **Visible** checkbox withdraws its copy from both pages
+Clearing the Overview's **Is visible** checkbox withdraws its copy from both pages
 and keeps its singleton available for editing. With no visible Overview, the
 homepage keeps the AI Workflows heading and link. AI Workflows still renders
 any visible detail blocks and shows its empty-state message when there are none.
