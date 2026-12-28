@@ -10,8 +10,10 @@ from django.core.management import call_command
 from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.forms.models import model_to_dict
+from django.test import Client
 from django.urls import reverse
 from PIL import Image
+from pytest_django.asserts import assertContains
 
 from .models import Project, SiteContent
 
@@ -194,6 +196,83 @@ def test_owner_can_edit_project_diagram_and_switch_or_clear_selection(
     for path in (edit_site, edit_project):
         assert client.get(path).status_code == 403
         assert client.post(path, {"home_proof_project": project.pk}).status_code == 403
+
+
+@pytest.mark.django_db
+def test_admin_diagram_replacement_and_clear_reach_both_public_pages(admin_client):
+    public = Client()
+    project = Project.objects.create(
+        title="Synthetic telemetry case study", date_completed=date(2025, 6, 1)
+    )
+    site = SiteContent.get_content()
+    site_data = {key: value or "" for key, value in model_to_dict(site).items()}
+    site_data["home_proof_project"] = project.pk
+    edit_site = reverse("admin:home_sitecontent_change", args=[site.pk])
+    assert admin_client.post(edit_site, site_data).status_code == 302
+
+    edit_project = reverse("admin:home_project_change", args=[project.pk])
+    data = model_to_dict(project, fields=("title", "date_completed", "slug"))
+    paths = ("/", project.get_absolute_url())
+    previous_url = previous_caption = previous_alt = None
+    for label, caption, alt in (
+        ("Quartz intake", "Quartz routes to the intake queue.", "Quartz queue diagram"),
+        ("Copper relay", "Copper now routes to the relay.", "Copper relay diagram"),
+    ):
+        data.update(diagram_1_label=label, diagram_1_caption=caption, diagram_1_alt=alt)
+        assert admin_client.post(
+            edit_project, data | {"diagram_1_image": diagram_upload()}
+        ).status_code == 302
+        project.refresh_from_db()
+        image_url = project.diagram_1_image.url
+        for path in paths:
+            response = public.get(path)
+            assert response.status_code == 200
+            body = response.content.decode()
+            assert f'src="{image_url}"' in body
+            assert f'alt="{alt}"' in body
+            assert f">{caption}</figcaption>" in body
+            if previous_url:
+                assert previous_url not in body
+                assert previous_caption not in body
+                assert previous_alt not in body
+            if path == "/":
+                assert f"data-proof-heading>{label}</h3>" in body
+        previous_url, previous_caption, previous_alt = image_url, caption, alt
+
+    second_label = "Indigo verification"
+    data.update(diagram_2_label=second_label, diagram_2_alt="Indigo verification diagram")
+    assert admin_client.post(
+        edit_project, data | {"diagram_2_image": diagram_upload()}
+    ).status_code == 302
+    homepage = public.get("/")
+    for slot, tab_label in enumerate((data["diagram_1_label"], second_label), start=1):
+        assertContains(
+            homepage,
+            f'<button id="proof-tab-{slot}" type="button" '
+            f'data-panel="proof-panel-{slot}">{tab_label}</button>',
+            count=1,
+            html=True,
+        )
+
+    assert admin_client.post(
+        edit_project, data | {"diagram_1_image-clear": "on", "diagram_2_image-clear": "on"}
+    ).status_code == 302
+    project.refresh_from_db()
+    assert not project.diagram_1_image
+    assert not project.diagram_2_image
+    assert SiteContent.get_content().home_proof_project_id == project.pk
+    for path in paths:
+        response = public.get(path)
+        assert response.status_code == 200
+        assert previous_url.encode() not in response.content
+        assert previous_alt.encode() not in response.content
+        assert previous_caption.encode() not in response.content
+        if path == "/":
+            assert b"data-proof>" not in response.content
+            assert (
+                f'href="{project.get_absolute_url()}">Read the case study'.encode()
+                in response.content
+            )
 
 
 @pytest.mark.django_db

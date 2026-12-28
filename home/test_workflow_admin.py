@@ -170,6 +170,25 @@ def test_overview_editor_and_owner_recover_mixed_history(actors, client, setting
     assert WorkflowPageRevision.objects.values().get(pk=2) == old
     assert WorkflowBlock.objects.get(pk=image.block_id).image_key == image_key
 
+    replacement = {
+        "overview_intro": "Synthetic zircon intake.",
+        "overview_heading_1": "Collect zircon signals",
+        "overview_description_1": "Receive signals at the intake.",
+        "overview_heading_2": "Validate cobalt records",
+        "overview_description_2": "Check the cobalt inventory.",
+        "overview_heading_3": "Publish nickel results",
+        "overview_description_3": "Send the nickel report.",
+    }
+    assert restricted.post(
+        change, replacement | {"expected_revision": 6, "is_visible": "on"}
+    ).status_code == 302
+    for path in ("/", reverse("home/ai_workflows")):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert all(text.encode() in response.content for text in replacement.values())
+        assert b"Synthetic &lt;em&gt;introduction&lt;/em&gt;" not in response.content
+        assert b"Read changes" not in response.content
+
 
 def test_type_forms_render_raw_html_with_intact_save_controls(
     actors, settings, tmp_path
