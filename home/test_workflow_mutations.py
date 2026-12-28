@@ -1422,6 +1422,7 @@ def test_empty_workflow_migration_seeds_revision_zero_and_enables_first_write(ow
         assert WorkflowPageRevision.objects.count() == 1
         assert workflow.current_workflow_revision(owner) == 0
 
+        restore_latest_schema()
         mutation = add_heading(owner, revision=0)
         assert mutation.revision == 1
         assert WorkflowBlock.objects.get().pk == mutation.block_id
@@ -1474,20 +1475,21 @@ def test_workflow_migration_reversal_preserves_live_rows_and_reapply_rejects_the
 ):
     block_id = None
     try:
-        MigrationExecutor(connection).migrate([WORKFLOW_BLOCK_MIGRATION])
-        MigrationExecutor(connection).migrate([WORKFLOW_HISTORY_MIGRATION])
+        executor = MigrationExecutor(connection)
+        before_apps = executor.loader.project_state([WORKFLOW_BLOCK_MIGRATION]).apps
+        historical_block = before_apps.get_model("home", "WorkflowBlock")
         block_id = add_heading(owner, is_visible=False).block_id
         workflow.create_checkpoint(owner, expected_revision=1, name="Before reversal")
-        before = list(WorkflowBlock.objects.values())
+        before = list(historical_block.objects.values())
 
         MigrationExecutor(connection).migrate([WORKFLOW_BLOCK_MIGRATION])
         assert_history_migration_unapplied()
-        assert list(WorkflowBlock.objects.values()) == before
+        assert list(historical_block.objects.values()) == before
 
         with pytest.raises(RuntimeError, match=NONEMPTY_WORKFLOW_ERROR):
             MigrationExecutor(connection).migrate([WORKFLOW_HISTORY_MIGRATION])
         assert_history_migration_unapplied()
-        assert list(WorkflowBlock.objects.values()) == before
+        assert list(historical_block.objects.values()) == before
     finally:
         if block_id is not None:
             WorkflowBlock.objects.filter(pk=block_id).delete()

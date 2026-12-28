@@ -26,7 +26,7 @@ def test_unselected_featured_tracker_does_not_render_proof(
         date_completed=date(2025, 6, 1),
         is_featured=True,
     )
-    with django_assert_num_queries(3):
+    with django_assert_num_queries(4):
         response = client.get("/")
     assert b"data-proof>" not in response.content
     assert b'href="#projects">See featured work' in response.content
@@ -54,7 +54,7 @@ def test_nonfeatured_selection_shares_one_figure_with_detail(
         diagram_2_alt="A build artifact flows to the host",
     )
     SiteContent.objects.filter(pk=1).update(home_proof_project=project)
-    with django_assert_num_queries(3):
+    with django_assert_num_queries(4):
         home = client.get("/").content.decode()
     detail = client.get(project.get_absolute_url()).content.decode()
     assert f'href="{project.get_absolute_url()}">Read the case study' in home

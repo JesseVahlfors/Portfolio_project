@@ -1,5 +1,7 @@
 import re
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
@@ -9,8 +11,9 @@ from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import PermissionDenied
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import OperationalError, connection
+from django.db import IntegrityError, OperationalError, connection, connections
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from PIL import Image
 
@@ -22,7 +25,7 @@ from .models import (
     WorkflowPageRevision,
     WorkflowPageState,
 )
-from .test_workflow_mutations import IMAGE, add_heading, database_state, upload
+from .test_workflow_mutations import IMAGE, add_heading, add_image, database_state, upload
 from .workflow_images import WorkflowImageStorageError
 from .workflow_snapshots import snapshot
 
@@ -69,6 +72,105 @@ def heading_form(revision, text="Heading", **extra):
     }
 
 
+OVERVIEW = {
+    "overview_intro": "Synthetic <em>introduction</em>",
+    "overview_heading_1": "Read changes",
+    "overview_description_1": "Compare changes with requirements.",
+    "overview_heading_2": "Test behavior",
+    "overview_description_2": "Run focused **tests**.",
+    "overview_heading_3": "Check results",
+    "overview_description_3": "Inspect the CI results.",
+}
+
+
+def test_hidden_overview_singleton_serializes_competing_saves(actors):
+    _, editor = actors
+    start = Barrier(2, timeout=5)
+
+    def add(_):
+        try:
+            start.wait()
+            return workflow.add_block(
+                editor, expected_revision=0, block_type="overview",
+                fields=OVERVIEW | {"is_visible": False},
+            )
+        except workflow.WorkflowConflict:
+            return None
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(add, range(2)))
+    assert sum(result is None for result in results) == 1
+    before = database_state()
+    client = sign_in(editor)
+    duplicate = client.post(url("add") + "?type=overview", OVERVIEW | {
+        "expected_revision": 1, "is_visible": "on",
+    })
+    assert duplicate.status_code == 400
+    assert b"An overview already exists" in duplicate.content
+    with pytest.raises(IntegrityError, match="home_workflowblock_one_overview"):
+        WorkflowBlock.objects.bulk_create([
+            WorkflowBlock(block_type="overview", position=0, **OVERVIEW),
+        ])
+    assert database_state() == before
+    assert not WorkflowBlock.objects.get(block_type="overview").is_visible
+
+
+def test_overview_editor_and_owner_recover_mixed_history(actors, client, settings, tmp_path):
+    owner, editor = actors
+    settings.MEDIA_ROOT = tmp_path
+    heading = add_heading(owner)
+    image = add_image(owner, None, heading.revision)
+    old = WorkflowPageRevision.objects.values().get(pk=image.revision)
+    assert old["payload"]["version"] == 1
+    image_key = WorkflowBlock.objects.get(pk=image.block_id).image_key
+    restricted = sign_in(editor)
+    add = url("add") + "?type=overview"
+    assert restricted.get(add).status_code == 200
+    for field, value in (("overview_heading_3", " "), ("overview_intro", "x" * 501)):
+        response = restricted.post(add, OVERVIEW | {field: value, "expected_revision": 2})
+        assert response.status_code == 400
+        assert field in response.context["form"].errors
+    assert restricted.post(add, OVERVIEW | {"expected_revision": 2, "is_visible": "on"}).status_code == 302
+    block = WorkflowBlock.objects.get(block_type="overview")
+    change = url("change", block.pk)
+    for path in ("/", reverse("home/ai_workflows")):
+        with CaptureQueriesContext(connection) as captured:
+            response = client.get(path)
+        assert len(captured) == 4
+        reads = [query["sql"] for query in captured if 'FROM "home_workflowblock"' in query["sql"]]
+        assert len(reads) == 1
+        if path == "/":
+            assert "LIMIT 1" in reads[0]
+        assert b"Synthetic &lt;em&gt;introduction&lt;/em&gt;" in response.content
+        assert b"Run focused **tests**." in response.content
+        assert all(text.encode() in response.content for text in OVERVIEW.values() if "<" not in text)
+    live = client.get(reverse("home/ai_workflows")).content
+    anchor = WorkflowBlock.objects.get(pk=heading.block_id).anchor.encode()
+    assert live.index(b"Read changes") < live.index(b'id="' + anchor)
+    assert b'href="#' + anchor in live
+
+    assert restricted.post(change, OVERVIEW | {"expected_revision": 2}).status_code == 409
+    assert restricted.post(change, OVERVIEW | {"expected_revision": 3}).status_code == 302
+    assert WorkflowPageRevision.objects.get(pk=4).payload["version"] == 2
+    for path in ("/", reverse("home/ai_workflows")):
+        assert b"Read changes" not in client.get(path).content
+    assert restricted.post(url("restore", 2), {"expected_revision": 4}).status_code == 403
+    owner_admin = sign_in(owner)
+    checkpoint = workflow.create_checkpoint(owner, expected_revision=4, name="Hidden overview")
+    assert b"overview" in owner_admin.get(url("revision", 4)).content.lower()
+    assert owner_admin.post(url("restore", 2), {"expected_revision": 4}).status_code == 302
+    assert not WorkflowBlock.objects.filter(pk=block.pk).exists()
+    assert owner_admin.post(url("undo", 5), {"expected_revision": 5}).status_code == 302
+    recovered = WorkflowBlock.objects.get(pk=block.pk)
+    assert not recovered.is_visible
+    assert {field: getattr(recovered, field) for field in OVERVIEW} == OVERVIEW
+    assert WorkflowCheckpoint.objects.get(pk=checkpoint.checkpoint_id).revision_id == 4
+    assert WorkflowPageRevision.objects.values().get(pk=2) == old
+    assert WorkflowBlock.objects.get(pk=image.block_id).image_key == image_key
+
+
 def test_type_forms_render_raw_html_with_intact_save_controls(
     actors, settings, tmp_path
 ):
@@ -88,9 +190,13 @@ def test_type_forms_render_raw_html_with_intact_save_controls(
         fields=IMAGE | {"image_caption": "<title>Literal caption"},
         upload=upload(),
     ).block_id
+    overview = {name: f"<title>{value}" for name, value in OVERVIEW.items()}
+    overview_id = workflow.add_block(
+        owner, expected_revision=3, block_type="overview", fields=overview,
+    ).block_id
     client = sign_in(editor)
     choices = client.get(url("add"))
-    assert choices.status_code == 200 and choices.content.count(b"?type=") == 3
+    assert choices.status_code == 200 and choices.content.count(b"?type=") == 4
     type_cases = (
         ("heading", heading_id, {"heading_text", "heading_level"}),
         ("markdown", markdown_id, {"body_markdown"}),
@@ -99,6 +205,7 @@ def test_type_forms_render_raw_html_with_intact_save_controls(
             image_id,
             {"image_layout", "image_caption", "image_alt", "body_markdown", "upload"},
         ),
+        ("overview", overview_id, set(OVERVIEW)),
     )
     for path, fields in (
         (path, fields)
@@ -122,16 +229,53 @@ def test_type_forms_render_raw_html_with_intact_save_controls(
                 "image_key",
                 "image-clear",
                 "block_type",
+                *OVERVIEW,
             }
             == fields
         )
         assert "expected_revision" in names
         assert "_saveasnew" not in names and "deletelink" not in body
+        if path == url("change", overview_id):
+            assert body.count("&lt;title&gt;") == len(OVERVIEW)
     assert f"wf-section-{heading_id}".encode() in client.get(url("changelist")).content
     assert (
         f"wf-section-{heading_id}".encode()
         in client.get(url("change", heading_id)).content
     )
+
+
+def test_overview_restore_confirmation_renders_add_change_and_remove(actors):
+    owner, _ = actors
+    client = sign_in(owner)
+    heading = add_heading(owner)
+    first_copy = OVERVIEW | {"overview_intro": "Original <mark>overview</mark>"}
+    item = workflow.add_block(
+        owner, expected_revision=heading.revision, block_type="overview", fields=first_copy,
+    )
+    edited = workflow.change_block(
+        owner, expected_revision=item.revision, block_id=item.block_id,
+        fields={"overview_intro": "Edited <em>overview</em>", "is_visible": False},
+    )
+    before = database_state()
+    change = client.get(url("restore", item.revision))
+    remove = client.get(url("restore", heading.revision))
+    assert database_state() == before
+    workflow.delete_block(owner, expected_revision=edited.revision, block_id=item.block_id)
+    before = database_state()
+    add = client.get(url("restore", edited.revision))
+    assert database_state() == before
+
+    for response, action in ((add, "Add"), (change, "Change"), (remove, "Remove")):
+        assert response.status_code == 200
+        assert f'<th scope="row">{action}</th>'.encode() in response.content
+        assert b"Edited &lt;em&gt;overview&lt;/em&gt;" in response.content
+        assert b"<em>overview</em>" not in response.content
+        assert b"Hidden" in response.content
+        for field in set(OVERVIEW) - {"overview_intro"}:
+            assert OVERVIEW[field].encode() in response.content
+    assert b"Original &lt;mark&gt;overview&lt;/mark&gt;" in change.content
+    assert b"Visible" in change.content
+    assert b"is visible, Introduction" in change.content
 
 
 def test_editor_add_change_reorder_and_visibility_use_actor_and_revision(actors):

@@ -23,6 +23,10 @@
         <p><code>{{ block.image_key }}</code></p>
       {% endif %}
       {% if block.body_markdown %}<pre>{{ block.body_markdown }}</pre>{% endif %}
+      {% if block.block_type == 'overview' %}
+        <p>{{ block.overview_intro }}</p>
+        {% include 'home/components/workflow_overview_items.html' with overview=block only %}
+      {% endif %}
     </section>
   {% empty %}
     <p>This snapshot contains no blocks.</p>

@@ -57,13 +57,11 @@
     <div class="shell-container">
       <div class="home-section-heading">
         <h2 id="workflows-heading" class="home-heading">AI Workflows</h2>
-        <p class="max-w-prose">How I check AI-assisted changes against the code, expected behavior, and CI results.</p>
+        {% if workflow_overview %}<p class="max-w-prose workflow-overview-copy">{{ workflow_overview.overview_intro }}</p>{% endif %}
       </div>
-      <ul class="home-workflow-grid" role="list">
-        <li><h3>Reading</h3><p>Trace the implementation and compare it with the requirements.</p></li>
-        <li><h3>Tests</h3><p>Exercise expected behavior and regressions with repeatable checks.</p></li>
-        <li><h3>CI</h3><p>Run the required checks on the pull request before merging.</p></li>
-      </ul>
+      {% if workflow_overview %}
+        {% include 'home/components/workflow_overview_items.html' with overview=workflow_overview only %}
+      {% endif %}
       <a class="home-link mt-5" href="{% url 'home/ai_workflows' %}">Explore AI Workflows</a>
     </div>
   </section>

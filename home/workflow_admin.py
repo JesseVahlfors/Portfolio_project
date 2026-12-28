@@ -27,6 +27,7 @@ from .markdown import (
 )
 from .models import (
     WORKFLOW_CHECKPOINT_NAME_MAX,
+    WORKFLOW_OVERVIEW_FIELDS,
     WORKFLOW_POSITION_MAX,
     WorkflowBlock,
     WorkflowPageRevision,
@@ -42,6 +43,7 @@ TYPE_FIELDS = {
     Type.HEADING: ("heading_level", "heading_text"),
     Type.MARKDOWN: ("body_markdown",),
     Type.IMAGE: ("image_layout", "image_alt", "image_caption", "body_markdown"),
+    Type.OVERVIEW: WORKFLOW_OVERVIEW_FIELDS,
 }
 PREVIEW_MODES = {
     Type.MARKDOWN: WorkflowMarkdownMode.MARKDOWN,
@@ -66,24 +68,33 @@ class BlockForm(RevisionForm):
         self, *args, block_type, block=None, editing=False, readonly=False, **kwargs
     ):
         super().__init__(*args, **kwargs)
-        self.content_fields = ("position", "is_visible", *TYPE_FIELDS[block_type])
+        self.content_fields = ("is_visible", *TYPE_FIELDS[block_type])
+        if block_type != Type.OVERVIEW:
+            self.content_fields = ("position", *self.content_fields)
         for name in self.content_fields:
             model_field = WorkflowBlock._meta.get_field(name)
             self.fields[name] = model_field.formfield()
             if block is not None:
                 self.initial[name] = getattr(block, name)
         self.initial.setdefault("is_visible", True)
-        self.fields["position"] = forms.IntegerField(
-            min_value=0,
-            max_value=WORKFLOW_POSITION_MAX,
-            required=editing,
-            help_text=(
-                "Lower positions come first. Use a value from 0 to 1,000,000."
-                if editing
-                else "Leave blank to append after all blocks, including hidden blocks."
-            ),
-        )
+        if "position" in self.fields:
+            self.fields["position"] = forms.IntegerField(
+                min_value=0,
+                max_value=WORKFLOW_POSITION_MAX,
+                required=editing,
+                help_text=(
+                    "Lower positions come first. Use a value from 0 to 1,000,000."
+                    if editing
+                    else "Leave blank to append after all blocks, including hidden blocks."
+                ),
+            )
         self.fields["is_visible"].help_text = "Show this block on the public page."
+        if block_type == Type.OVERVIEW:
+            self.fields["is_visible"].help_text = "Show on the homepage and AI Workflows."
+            for name in WORKFLOW_OVERVIEW_FIELDS:
+                field = self.fields[name]
+                field.required = True
+                field.help_text = f"Plain text. Maximum {field.max_length} characters."
         if block_type == Type.HEADING:
             self.fields["heading_level"].required = True
             self.fields["heading_text"].required = True
@@ -215,7 +226,7 @@ def _compare(current, target):
                     *TYPE_FIELDS[Type(row["block_type"])],
                     "image_key",
                 )
-                if before[name] != row[name]
+                if before.get(name) != row.get(name)
             ]
             changes.append(("Change", before, row, fields))
     changes.extend(
@@ -244,7 +255,10 @@ class WorkflowBlockAdmin(MarkdownPreviewAdminMixin, admin.ModelAdmin):
 
     @admin.display(description="Summary")
     def summary(self, obj):
-        value = obj.heading_text or obj.image_alt or " ".join(obj.body_markdown.split())
+        value = (
+            obj.overview_intro or obj.heading_text or obj.image_alt
+            or " ".join(obj.body_markdown.split())
+        )
         return Truncator(value).chars(95)
 
     @admin.display(description="Heading anchor")

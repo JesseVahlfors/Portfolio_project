@@ -14,7 +14,10 @@
     <ul class="object-tools"><li><a href="{{ history_url }}">Workflow revision history</a></li></ul>
   {% endif %}
   <h2>{{ block_label }}</h2>
-  {% if writable %}<p>Saving updates the Workflow page immediately.</p>{% endif %}
+  {% if writable %}
+    {% if block_type == 'overview' %}<p>Saving updates the homepage and AI Workflows immediately.</p>
+    {% else %}<p>Saving updates the Workflow page immediately.</p>{% endif %}
+  {% endif %}
   {% if workflow_block.anchor %}<p>Heading anchor <code>{{ workflow_block.anchor }}</code></p>{% endif %}
   {% if workflow_block.image_key %}
     <h3>Current image</h3>

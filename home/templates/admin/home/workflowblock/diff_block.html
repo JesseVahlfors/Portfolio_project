@@ -1,2 +1,11 @@
 {{ row.block_type|capfirst }} · Position {{ row.position }} · {{ row.is_visible|yesno:"Visible,Hidden" }}
-<br>{{ row.heading_text|default:row.image_alt|default:row.body_markdown|truncatechars:90 }}
+{% if row.block_type == 'overview' %}
+  <p>{{ row.overview_intro }}</p>
+  <ul>
+    <li><strong>{{ row.overview_heading_1 }}</strong> {{ row.overview_description_1 }}</li>
+    <li><strong>{{ row.overview_heading_2 }}</strong> {{ row.overview_description_2 }}</li>
+    <li><strong>{{ row.overview_heading_3 }}</strong> {{ row.overview_description_3 }}</li>
+  </ul>
+{% else %}
+  <br>{{ row.heading_text|default:row.image_alt|default:row.body_markdown|truncatechars:90 }}
+{% endif %}

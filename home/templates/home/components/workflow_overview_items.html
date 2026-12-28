@@ -1,0 +1,5 @@
+<ul class="workflow-overview-grid workflow-overview-copy" role="list">
+  {% for heading, description in overview.overview_items %}
+    <li><h3>{{ heading }}</h3><p>{{ description }}</p></li>
+  {% endfor %}
+</ul>

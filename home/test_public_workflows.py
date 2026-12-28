@@ -20,6 +20,17 @@ URL = reverse("home/ai_workflows")
 
 
 class PublicWorkflowTests(TestCase):
+    def test_homepage_workflow_section_starts_with_heading_and_link_only(self):
+        with self.assertNumQueries(4):
+            response = self.client.get("/")
+        section = response.content.decode().split('id="ai-workflows"', 1)[1].split(
+            "</section>", 1
+        )[0]
+        self.assertIn("AI Workflows</h2>", section)
+        self.assertIn("Explore AI Workflows</a>", section)
+        self.assertNotIn("<p", section)
+        self.assertNotIn("<li", section)
+
     def test_empty_page_is_read_only_with_default_metadata(self):
         before = list(WorkflowPageState.objects.values())
         with self.assertNumQueries(4):
@@ -146,7 +157,6 @@ class PublicWorkflowTests(TestCase):
 
     def test_unrelated_public_pages_do_not_query_workflow_content(self):
         for path in (
-            "/",
             "/projects/",
             "/JSON_parser/",
             "/compression_demo/",

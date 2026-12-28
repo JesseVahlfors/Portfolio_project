@@ -169,7 +169,7 @@ class ProjectViewTests(BaseTestWithTempMedia):
         )
         SiteContent.objects.filter(pk=1).update(home_proof_project=tracker)
 
-        with self.assertNumQueries(3):
+        with self.assertNumQueries(4):
             homepage = self.client.get(reverse("home/main_page"))
         detail = self.client.get(tracker.get_absolute_url())
         self.assertEqual(

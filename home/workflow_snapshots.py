@@ -10,9 +10,10 @@ from django.core.exceptions import ValidationError
 from django.core.validators import ProhibitNullCharactersValidator
 
 from .markdown import MAX_MARKDOWN_BYTES
-from .models import WorkflowBlock, WorkflowPageRevision
+from .models import WORKFLOW_OVERVIEW_FIELDS, WorkflowBlock, WorkflowPageRevision
 
-SCHEMA_VERSION = 1
+LEGACY_SCHEMA_VERSION = 1
+OVERVIEW_SCHEMA_VERSION = 2
 MAX_BLOCKS = 100
 MAX_IMAGES = 20
 MAX_PAGE_MARKDOWN_BYTES = 256 * 1024
@@ -29,14 +30,16 @@ TEXT_FIELDS = (
     "image_caption",
     "image_layout",
 )
-EDITABLE_FIELDS = (
+LEGACY_EDITABLE_FIELDS = (
     "position",
     "is_visible",
     "heading_level",
     *(field for field in TEXT_FIELDS if field != "image_key"),
 )
-CONTENT_FIELDS = ("block_type", "image_key", *EDITABLE_FIELDS)
-SNAPSHOT_FIELDS = {"id", "created_at", *CONTENT_FIELDS}
+LEGACY_CONTENT_FIELDS = ("block_type", "image_key", *LEGACY_EDITABLE_FIELDS)
+EDITABLE_FIELDS = (*LEGACY_EDITABLE_FIELDS, *WORKFLOW_OVERVIEW_FIELDS)
+CONTENT_FIELDS = (*LEGACY_CONTENT_FIELDS, *WORKFLOW_OVERVIEW_FIELDS)
+SNAPSHOT_FIELDS = {"id", "created_at", *LEGACY_CONTENT_FIELDS}
 IMAGE_KEY_FIELD = WorkflowBlock._meta.get_field("image_key")
 
 
@@ -76,15 +79,22 @@ class PageSnapshot:
 
 def snapshot(blocks):
     """Serialize every row in the same order used by the Workflow model."""
-    rows = [
-        {
-            "id": str(block.pk),
-            "created_at": block.created_at.astimezone(timezone.utc).isoformat(),
-            **{name: getattr(block, name) for name in CONTENT_FIELDS},
-        }
-        for block in sorted(blocks, key=block_order)
-    ]
-    return _describe({"version": SCHEMA_VERSION, "blocks": rows})
+    rows = []
+    # Keep snapshots of pages without an overview byte-for-byte compatible.
+    version = LEGACY_SCHEMA_VERSION
+    for block in sorted(blocks, key=block_order):
+        fields = LEGACY_CONTENT_FIELDS
+        if block.block_type == WorkflowBlock.Type.OVERVIEW:
+            fields = CONTENT_FIELDS
+            version = OVERVIEW_SCHEMA_VERSION
+        rows.append(
+            {
+                "id": str(block.pk),
+                "created_at": block.created_at.astimezone(timezone.utc).isoformat(),
+                **{name: getattr(block, name) for name in fields},
+            }
+        )
+    return _describe({"version": version, "blocks": rows})
 
 
 def _describe(payload):
@@ -111,7 +121,7 @@ def _describe(payload):
 
 def validate_block(block):
     # A model field marked blank can skip None; snapshots require explicit strings.
-    for name in TEXT_FIELDS:
+    for name in (*TEXT_FIELDS, *WORKFLOW_OVERVIEW_FIELDS):
         value = getattr(block, name)
         if not isinstance(value, str):
             raise ValidationError({name: "Enter a string."})
@@ -126,12 +136,18 @@ def validate_block(block):
     block.clean(check_persisted_type=False)
 
 
-def _decode_row(row, *, validate_content):
-    if type(row) is not dict or row.keys() != SNAPSHOT_FIELDS:
+def _decode_row(row, *, version, validate_content):
+    if type(row) is not dict:
+        raise ValueError("Malformed Workflow row fields.")
+    overview = row.get("block_type") == WorkflowBlock.Type.OVERVIEW
+    extra_fields = WORKFLOW_OVERVIEW_FIELDS if overview else ()
+    if (overview and version != OVERVIEW_SCHEMA_VERSION) or (
+        row.keys() != SNAPSHOT_FIELDS.union(extra_fields)
+    ):
         raise ValueError("Malformed Workflow row fields.")
     if any(
         type(row[name]) is not str
-        for name in (*TEXT_FIELDS, "block_type", "id", "created_at")
+        for name in (*TEXT_FIELDS, *extra_fields, "block_type", "id", "created_at")
     ):
         raise ValueError("Malformed Workflow text fields.")
     if (
@@ -157,7 +173,7 @@ def _decode_row(row, *, validate_content):
     block = WorkflowBlock(
         id=identifier,
         created_at=created_at,
-        **{name: row[name] for name in CONTENT_FIELDS},
+        **{name: row[name] for name in (*LEGACY_CONTENT_FIELDS, *extra_fields)},
     )
     if validate_content:
         validate_block(block)
@@ -172,16 +188,18 @@ def decode_revision(revision, *, validate_content=True):
             type(payload) is not dict
             or payload.keys() != {"version", "blocks"}
             or type(payload["version"]) is not int
-            or payload["version"] != SCHEMA_VERSION
+            or payload["version"] not in (LEGACY_SCHEMA_VERSION, OVERVIEW_SCHEMA_VERSION)
             or type(payload["blocks"]) is not list
         ):
             raise ValueError("Unknown or malformed Workflow snapshot schema.")
         blocks = [
-            _decode_row(row, validate_content=validate_content)
+            _decode_row(row, version=payload["version"], validate_content=validate_content)
             for row in payload["blocks"]
         ]
         if (
             len({block.pk for block in blocks}) != len(blocks)
+            or sum(block.block_type == WorkflowBlock.Type.OVERVIEW for block in blocks)
+            != (payload["version"] == OVERVIEW_SCHEMA_VERSION)
             or blocks != sorted(blocks, key=block_order)
             or (revision.number == 0 and blocks)
         ):

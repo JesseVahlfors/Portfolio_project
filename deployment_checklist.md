@@ -250,6 +250,22 @@ post-deploy checks are outstanding until separately recorded by the owner.
 Final visual design and the optional isolated agent experiment are separate
 from software acceptance. See the [editor guide](docs/workflow-editor.md).
 
+### Workflow Overview rollout and recovery
+
+- Apply `home.0026_workflow_overview` after `home.0025_project_proof` in the same
+  release as the application code. The migration leaves the overview empty.
+  Verify that the homepage AI Workflows section shows its heading and link,
+  and that existing AI Workflows blocks and section links still render.
+- After the owner approves the copy, the existing Workflow editor can save one
+  overview for both pages. Hidden overviews occupy the same singleton slot.
+- Before any overview save, the previous release can run against the additive
+  schema with writers paused during the switch. Keep the migration applied.
+  A saved overview, even if hidden, introduces a version 2 history entry. From
+  that point, use a release that supports both snapshot versions for code
+  rollback. For content rollback, hide the overview or review and restore a
+  complete page revision in Workflow history. Undo can recover the preceding
+  state. Preserve the revision history, checkpoints and all referenced media.
+
 ## Homepage proof and project diagrams
 
 Migration `home.0025_project_proof` assigns the existing Job Application Tracker
