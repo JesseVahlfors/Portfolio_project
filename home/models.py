@@ -851,25 +851,32 @@ class WorkflowBlock(models.Model):
     )
     # Database defaults also cover inserts by the previous release before publication.
     overview_intro = models.CharField(
-        "Introduction", max_length=500, blank=True, default="", db_default=""
+        "Introduction", max_length=500, blank=True, default="", db_default="",
+        validators=[ProhibitNullCharactersValidator()],
     )
     overview_heading_1 = models.CharField(
-        "Heading 1", max_length=100, blank=True, default="", db_default=""
+        "Heading 1", max_length=100, blank=True, default="", db_default="",
+        validators=[ProhibitNullCharactersValidator()],
     )
     overview_description_1 = models.CharField(
-        "Description 1", max_length=300, blank=True, default="", db_default=""
+        "Description 1", max_length=300, blank=True, default="", db_default="",
+        validators=[ProhibitNullCharactersValidator()],
     )
     overview_heading_2 = models.CharField(
-        "Heading 2", max_length=100, blank=True, default="", db_default=""
+        "Heading 2", max_length=100, blank=True, default="", db_default="",
+        validators=[ProhibitNullCharactersValidator()],
     )
     overview_description_2 = models.CharField(
-        "Description 2", max_length=300, blank=True, default="", db_default=""
+        "Description 2", max_length=300, blank=True, default="", db_default="",
+        validators=[ProhibitNullCharactersValidator()],
     )
     overview_heading_3 = models.CharField(
-        "Heading 3", max_length=100, blank=True, default="", db_default=""
+        "Heading 3", max_length=100, blank=True, default="", db_default="",
+        validators=[ProhibitNullCharactersValidator()],
     )
     overview_description_3 = models.CharField(
-        "Description 3", max_length=300, blank=True, default="", db_default=""
+        "Description 3", max_length=300, blank=True, default="", db_default="",
+        validators=[ProhibitNullCharactersValidator()],
     )
 
     class Meta:

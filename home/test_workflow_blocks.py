@@ -1,3 +1,4 @@
+from copy import deepcopy
 from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 
@@ -8,7 +9,8 @@ from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 from django.forms import modelform_factory
 
-from .models import WorkflowBlock
+from .models import WORKFLOW_OVERVIEW_FIELDS, WorkflowBlock, WorkflowPageRevision
+from .workflow_snapshots import WorkflowHistoryError, _describe, decode_revision, snapshot
 
 
 IMAGE_KEY = "workflow_images/uploads/synthetic-123.png"
@@ -20,6 +22,63 @@ IMAGE = {
     "image_alt": "Synthetic diagram",
     "image_key": IMAGE_KEY,
 }
+OVERVIEW = {
+    "block_type": "overview",
+    **dict.fromkeys(WORKFLOW_OVERVIEW_FIELDS, "Synthetic overview text"),
+}
+
+
+@pytest.mark.django_db
+def test_overview_full_clean_rejects_null_characters_in_every_field():
+    values = {field: "Synthetic\x00copy" for field in WORKFLOW_OVERVIEW_FIELDS}
+    block = WorkflowBlock(**(OVERVIEW | values), position=0)
+    with pytest.raises(ValidationError) as error:
+        block.full_clean()
+    assert set(error.value.error_dict) == set(WORKFLOW_OVERVIEW_FIELDS)
+    assert all(
+        errors[0].code == "null_characters_not_allowed"
+        for errors in error.value.error_dict.values()
+    )
+
+
+@pytest.mark.parametrize("validate_content", [True, False])
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "v1_with_overview",
+        "v1_overview_field",
+        "v2_without_overview",
+        "v2_duplicate",
+        "v2_missing_field",
+    ],
+)
+def test_snapshot_versions_reject_malformed_overview_rows(corruption, validate_content):
+    heading = WorkflowBlock(**HEADING, position=10)
+    overview = WorkflowBlock(**OVERVIEW, position=20)
+    legacy = snapshot([heading])
+    current = snapshot([heading, overview])
+    for good in (legacy, current):
+        revision = WorkflowPageRevision(number=1, **good.revision_fields)
+        assert decode_revision(revision, validate_content=validate_content)[0] == good
+
+    source = legacy if corruption in ("v1_overview_field", "v2_without_overview") else current
+    payload = deepcopy(source.payload)
+    if corruption == "v1_with_overview":
+        payload["version"] = 1
+    elif corruption == "v1_overview_field":
+        payload["blocks"][0]["overview_intro"] = "Unexpected copy"
+    elif corruption == "v2_without_overview":
+        payload["version"] = 2
+    elif corruption == "v2_duplicate":
+        hidden = WorkflowBlock(**OVERVIEW, position=30, is_visible=False)
+        payload = snapshot([heading, overview, hidden]).payload
+    else:
+        del payload["blocks"][1]["overview_description_3"]
+
+    # Recompute integrity metadata so this exercises structure rather than checksum rejection.
+    tampered = WorkflowPageRevision(number=1, **_describe(payload).revision_fields)
+    with pytest.raises(WorkflowHistoryError, match="Invalid Workflow revision 1"):
+        decode_revision(tampered, validate_content=validate_content)
 
 
 @pytest.mark.django_db

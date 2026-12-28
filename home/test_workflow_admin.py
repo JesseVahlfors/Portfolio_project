@@ -190,6 +190,10 @@ def test_type_forms_render_raw_html_with_intact_save_controls(
         fields=IMAGE | {"image_caption": "<title>Literal caption"},
         upload=upload(),
     ).block_id
+    overview = {name: f"<title>{value}" for name, value in OVERVIEW.items()}
+    overview_id = workflow.add_block(
+        owner, expected_revision=3, block_type="overview", fields=overview,
+    ).block_id
     client = sign_in(editor)
     choices = client.get(url("add"))
     assert choices.status_code == 200 and choices.content.count(b"?type=") == 4
@@ -201,6 +205,7 @@ def test_type_forms_render_raw_html_with_intact_save_controls(
             image_id,
             {"image_layout", "image_caption", "image_alt", "body_markdown", "upload"},
         ),
+        ("overview", overview_id, set(OVERVIEW)),
     )
     for path, fields in (
         (path, fields)
@@ -224,16 +229,53 @@ def test_type_forms_render_raw_html_with_intact_save_controls(
                 "image_key",
                 "image-clear",
                 "block_type",
+                *OVERVIEW,
             }
             == fields
         )
         assert "expected_revision" in names
         assert "_saveasnew" not in names and "deletelink" not in body
+        if path == url("change", overview_id):
+            assert body.count("&lt;title&gt;") == len(OVERVIEW)
     assert f"wf-section-{heading_id}".encode() in client.get(url("changelist")).content
     assert (
         f"wf-section-{heading_id}".encode()
         in client.get(url("change", heading_id)).content
     )
+
+
+def test_overview_restore_confirmation_renders_add_change_and_remove(actors):
+    owner, _ = actors
+    client = sign_in(owner)
+    heading = add_heading(owner)
+    first_copy = OVERVIEW | {"overview_intro": "Original <mark>overview</mark>"}
+    item = workflow.add_block(
+        owner, expected_revision=heading.revision, block_type="overview", fields=first_copy,
+    )
+    edited = workflow.change_block(
+        owner, expected_revision=item.revision, block_id=item.block_id,
+        fields={"overview_intro": "Edited <em>overview</em>", "is_visible": False},
+    )
+    before = database_state()
+    change = client.get(url("restore", item.revision))
+    remove = client.get(url("restore", heading.revision))
+    assert database_state() == before
+    workflow.delete_block(owner, expected_revision=edited.revision, block_id=item.block_id)
+    before = database_state()
+    add = client.get(url("restore", edited.revision))
+    assert database_state() == before
+
+    for response, action in ((add, "Add"), (change, "Change"), (remove, "Remove")):
+        assert response.status_code == 200
+        assert f'<th scope="row">{action}</th>'.encode() in response.content
+        assert b"Edited &lt;em&gt;overview&lt;/em&gt;" in response.content
+        assert b"<em>overview</em>" not in response.content
+        assert b"Hidden" in response.content
+        for field in set(OVERVIEW) - {"overview_intro"}:
+            assert OVERVIEW[field].encode() in response.content
+    assert b"Original &lt;mark&gt;overview&lt;/mark&gt;" in change.content
+    assert b"Visible" in change.content
+    assert b"is visible, Introduction" in change.content
 
 
 def test_editor_add_change_reorder_and_visibility_use_actor_and_revision(actors):
