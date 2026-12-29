@@ -2,7 +2,7 @@ import sys
 from datetime import date
 from importlib.util import find_spec, module_from_spec
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import call, patch
 from uuid import UUID
 
 import environ
@@ -11,12 +11,16 @@ from botocore.config import Config
 from botocore.stub import ANY, Stubber
 from django.core.files.storage import FileSystemStorage, storages
 from django.core.management import call_command
+from django.db import connection
 from django.templatetags.static import static
+from django.test.utils import CaptureQueriesContext
 from storages.backends.s3boto3 import S3Boto3Storage
 
 from portfolio_project.settings import common
 
-from .models import Project, SiteContent
+from .management.commands import list_orphaned_project_diagram_uploads
+from .models import Project, SiteContent, image_is_referenced
+from .project_diagrams import DIAGRAM_UPLOAD_DIRECTORY
 from .test_project_diagram_uploads import svg_upload
 from .test_project_diagrams import diagram_upload
 
@@ -178,8 +182,9 @@ def test_saved_and_bundled_diagrams_on_both_pages(client, diagram_storage, statu
 
 @pytest.mark.django_db
 def test_orphan_inventory_lists_diagram_storage_without_writes(diagram_storage):
-    _, _, stub = diagram_storage
+    storage, _, stub = diagram_storage
     orphan = "project_diagrams/uploads/orphan.png"
+    prefix = "media/project_diagrams/uploads/"
     mobile_names = ("project_diagrams/uploads/one.svg", "project_diagrams/uploads/two.svg")
     Project.objects.create(
         title="Referenced diagram",
@@ -195,14 +200,43 @@ def test_orphan_inventory_lists_diagram_storage_without_writes(diagram_storage):
     )
     stub.add_response(
         "list_objects",
-        {"Contents": [{"Key": f"media/{name}"} for name in (SAVED_NAME, orphan, *mobile_names)]},
+        {
+            "Contents": [
+                {"Key": prefix},
+                *({"Key": f"media/{name}"} for name in (SAVED_NAME, orphan, *mobile_names)),
+            ],
+        },
         {
             "Bucket": BUCKET,
-            "Prefix": "media/project_diagrams/uploads/",
+            "Prefix": prefix,
             "Delimiter": "/",
         },
     )
     output = StringIO()
-    call_command("list_orphaned_project_diagram_uploads", stdout=output)
-    assert output.getvalue().splitlines() == [orphan]
+    listdir = storage.listdir
+
+    def listdir_with_empty_filename(path):
+        # The pinned backend filters the exact-prefix key. Simulate a backend that exposes it.
+        directories, filenames = listdir(path)
+        return directories, ["", *filenames]
+
+    with (
+        patch.object(storage, "listdir", side_effect=listdir_with_empty_filename) as mock_listdir,
+        patch.object(
+            list_orphaned_project_diagram_uploads,
+            "image_is_referenced",
+            side_effect=lambda name, using: image_is_referenced(name, "default"),
+        ) as reference_lookup,
+        CaptureQueriesContext(connection) as queries,
+    ):
+        call_command(
+            "list_orphaned_project_diagram_uploads", "--database", "inventory", stdout=output
+        )
+
+    mock_listdir.assert_called_once_with(DIAGRAM_UPLOAD_DIRECTORY)
+    assert output.getvalue() == f"{orphan}\n"
+    assert reference_lookup.call_args_list == [
+        call(name, "inventory") for name in sorted((SAVED_NAME, orphan, *mobile_names))
+    ]
+    assert queries and all(query["sql"].startswith("SELECT ") for query in queries)
     stub.assert_no_pending_responses()

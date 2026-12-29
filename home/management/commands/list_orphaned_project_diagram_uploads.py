@@ -19,6 +19,8 @@ class Command(BaseCommand):
             return
 
         for filename in sorted(filenames):
+            if not filename:
+                continue
             name = f"{DIAGRAM_UPLOAD_DIRECTORY}/{filename}"
             if not image_is_referenced(name, options["database"]):
                 self.stdout.write(name)
