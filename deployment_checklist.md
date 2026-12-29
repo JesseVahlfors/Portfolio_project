@@ -285,7 +285,20 @@ under Site Content. A selected project with a reachable detail page keeps the
 case-study CTA if its images are unavailable. With an empty or deleted selection,
 the featured-work CTA is used.
 
+Migration `home.0027_project_diagram_variants` adds optional mobile files and
+stored geometry for both variants in each slot. Apply it before running the
+updated application. Its database defaults support inserts from the previous
+release. Existing paths are retained and older uploads may have no geometry.
+
+Each mobile variant needs a desktop diagram, label, and alt text in the same
+slot. Upload a single-frame JPEG, PNG, or WebP up to 5 MiB and 4096 pixels per
+side, or a supported static UTF-8 SVG up to 256 KiB. For SVG upload copies, move
+class styles to supported presentation attributes and remove the stylesheet and
+class attributes. Marker and filter references can point to definitions in the
+same SVG.
+
 Replacing or clearing an uploaded diagram retains its old file, including across
 a transaction rollback. `python manage.py list_orphaned_project_diagram_uploads`
 reports unreferenced uploads for operator review. Recheck references and backups
-before removing any object. The bundled diagrams are managed through static files.
+before removing any object. Both desktop and mobile references protect files
+from this inventory. The bundled diagrams are managed through static files.
