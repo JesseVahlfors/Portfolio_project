@@ -20,6 +20,7 @@ from portfolio_project.settings import common
 
 from .management.commands import list_orphaned_project_diagram_uploads
 from .models import Project, SiteContent, image_is_referenced
+from .project_diagrams import DIAGRAM_UPLOAD_DIRECTORY
 from .test_project_diagram_uploads import svg_upload
 from .test_project_diagrams import diagram_upload
 
@@ -220,7 +221,7 @@ def test_orphan_inventory_lists_diagram_storage_without_writes(diagram_storage):
         return directories, ["", *filenames]
 
     with (
-        patch.object(storage, "listdir", side_effect=listdir_with_empty_filename),
+        patch.object(storage, "listdir", side_effect=listdir_with_empty_filename) as mock_listdir,
         patch.object(
             list_orphaned_project_diagram_uploads,
             "image_is_referenced",
@@ -232,6 +233,7 @@ def test_orphan_inventory_lists_diagram_storage_without_writes(diagram_storage):
             "list_orphaned_project_diagram_uploads", "--database", "inventory", stdout=output
         )
 
+    mock_listdir.assert_called_once_with(DIAGRAM_UPLOAD_DIRECTORY)
     assert output.getvalue() == f"{orphan}\n"
     assert reference_lookup.call_args_list == [
         call(name, "inventory") for name in sorted((SAVED_NAME, orphan, *mobile_names))
