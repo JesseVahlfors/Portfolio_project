@@ -1,13 +1,18 @@
+import sys
 from datetime import date
+from importlib.util import find_spec, module_from_spec
 from io import StringIO
 from unittest.mock import patch
 
+import environ
 import pytest
 from botocore.stub import Stubber
-from django.core.files.storage import storages
+from django.core.files.storage import FileSystemStorage, storages
 from django.core.management import call_command
 from django.templatetags.static import static
 from storages.backends.s3boto3 import S3Boto3Storage
+
+from portfolio_project.settings import common
 
 from .models import Project, SiteContent
 
@@ -16,18 +21,33 @@ SAVED_NAME = "project_diagrams/uploads/842ed0f0ca7d46c9a8722b56ae6c55b0.png"
 BUNDLED_NAME = "home/diagrams/application-architecture.png"
 
 
+def load_production_settings(monkeypatch):
+    base_spec = find_spec("portfolio_project.settings.base")
+    prod_spec = find_spec("portfolio_project.settings.prod")
+    base = module_from_spec(base_spec)
+    prod = module_from_spec(prod_spec)
+    with monkeypatch.context() as isolated:
+        isolated.setenv("SECRET_KEY", "synthetic-diagram-settings")
+        isolated.setenv("DATABASE_URL", "postgresql://test:test@127.0.0.1/test")
+        isolated.setenv("B2_APPLICATION_KEY_ID", "synthetic-access-key")
+        isolated.setenv("B2_APPLICATION_KEY", "synthetic-secret-key")
+        isolated.setenv("B2_BUCKET_NAME", BUCKET)
+        isolated.setenv("B2_REGION_NAME", "us-west-002")
+        isolated.setattr(environ.Env, "read_env", lambda *args, **kwargs: None)
+        base_spec.loader.exec_module(base)
+        # Give prod's relative import an isolated base without caching either module.
+        isolated.setitem(sys.modules, base_spec.name, base)
+        prod_spec.loader.exec_module(prod)
+    return prod
+
+
 @pytest.fixture
 def diagram_storage(settings, monkeypatch):
-    monkeypatch.setenv("SECRET_KEY", "synthetic-diagram-settings")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://test:test@127.0.0.1/test")
-    monkeypatch.setenv("B2_APPLICATION_KEY_ID", "synthetic-access-key")
-    monkeypatch.setenv("B2_APPLICATION_KEY", "synthetic-secret-key")
-    monkeypatch.setenv("B2_BUCKET_NAME", BUCKET)
-    monkeypatch.setenv("B2_REGION_NAME", "us-west-002")
-    from portfolio_project.settings import prod
-
+    prod = load_production_settings(monkeypatch)
     settings.AWS_ACCESS_KEY_ID = "synthetic-access-key"
     settings.AWS_SECRET_ACCESS_KEY = "synthetic-secret-key"
+    settings.AWS_SESSION_TOKEN = None
+    settings.AWS_S3_SESSION_PROFILE = None
     settings.AWS_STORAGE_BUCKET_NAME = BUCKET
     settings.AWS_LOCATION = prod.AWS_LOCATION
     settings.AWS_S3_ENDPOINT_URL = "https://s3.example.invalid"
@@ -43,6 +63,28 @@ def diagram_storage(settings, monkeypatch):
     s3 = storage.connection.meta.client
     with Stubber(s3) as stub:
         yield storage, s3, stub
+
+
+def test_production_settings_fixture_skips_dotenv(monkeypatch, tmp_path):
+    (tmp_path / ".env").write_text("SECURE_HSTS_SECONDS=314159\n", encoding="utf-8")
+    monkeypatch.setattr(common, "BASE_DIR", tmp_path)
+    monkeypatch.delenv("SECURE_HSTS_SECONDS", raising=False)
+
+    prod = load_production_settings(monkeypatch)
+
+    assert prod.SECURE_HSTS_SECONDS == 3600
+
+
+def test_diagram_field_deconstructs_with_only_explicit_storage(diagram_storage):
+    field = Project._meta.get_field("diagram_1_image")
+    assert field.storage is storages["project_diagrams"]
+    _, _, args, kwargs = field.deconstruct()
+    assert "storage" not in kwargs
+
+    explicit_storage = FileSystemStorage()
+    explicit_field = type(field)(*args, **kwargs, storage=explicit_storage)
+    assert explicit_field.storage is explicit_storage
+    assert explicit_field.deconstruct()[3]["storage"] is explicit_storage
 
 
 def test_saved_diagram_key_exists_in_production_storage(diagram_storage):
