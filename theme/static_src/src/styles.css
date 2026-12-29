@@ -347,7 +347,7 @@
   }
 
   .home-project {
-    @apply flex flex-col gap-0;
+    @apply isolate flex flex-col gap-0;
   }
 
   .home-project-lead {
@@ -360,10 +360,6 @@
 
   .home-project-copy .home-link {
     margin-block-start: auto;
-  }
-
-  .home-project-link {
-    @apply gap-1;
   }
 
   .home-project-link::after {
@@ -382,6 +378,10 @@
   .home-project:has(.home-project-link:focus-visible) {
     outline: var(--focus-ring);
     outline-offset: 3px;
+  }
+
+  .home-project:has(.home-project-link:focus-visible) .home-project-link:focus-visible {
+    outline: none;
   }
 
   .home-project-media {

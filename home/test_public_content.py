@@ -20,9 +20,8 @@ class ProjectCardTests(SimpleTestCase):
         html = render_to_string("home/components/project_card.html", {"project": project})
 
         self.assertInHTML(
-            '<a class="home-link home-project-link" href="/projects/example-project/">'
-            'View project <span aria-hidden="true">&rarr;</span>'
-            '<span class="sr-only">: Example Project</span></a>',
+            '<a class="home-link home-project-link" href="/projects/example-project/" '
+            'aria-label="View project: Example Project">View project &rarr;</a>',
             html,
             count=1,
         )

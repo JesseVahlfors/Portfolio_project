@@ -11,7 +11,7 @@
     {% endwith %}
     {% with details_url=project.public_detail_url %}
       {% if details_url %}
-        <a class="home-link home-project-link" href="{{ details_url }}">View project <span aria-hidden="true">&rarr;</span><span class="sr-only">: {{ project.title }}</span></a>
+        <a class="home-link home-project-link" href="{{ details_url }}" aria-label="View project: {{ project.title }}">View project &rarr;</a>
       {% endif %}
     {% endwith %}
   </div>
