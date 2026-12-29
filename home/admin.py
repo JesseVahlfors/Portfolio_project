@@ -191,11 +191,17 @@ class ProjectAdmin(
         ),
         (
             "Diagram 1",
-            {"fields": ("diagram_1_label", "diagram_1_image", "diagram_1_caption", "diagram_1_alt")},
+            {"fields": (
+                "diagram_1_label", "diagram_1_image", "diagram_1_mobile_image",
+                "diagram_1_caption", "diagram_1_alt",
+            )},
         ),
         (
             "Diagram 2",
-            {"fields": ("diagram_2_label", "diagram_2_image", "diagram_2_caption", "diagram_2_alt")},
+            {"fields": (
+                "diagram_2_label", "diagram_2_image", "diagram_2_mobile_image",
+                "diagram_2_caption", "diagram_2_alt",
+            )},
         ),
         (
             "External links",

@@ -21,10 +21,12 @@ from .markdown import (
 )
 from .profile_images import delete_image, prepare_profile_upload
 from .project_diagrams import (
+    DIAGRAM_FILE_FIELDS,
     DIAGRAM_SLOTS,
     DIAGRAM_UPLOAD_DIRECTORY,
-    DiagramImageField,
+    DiagramFileField,
     diagram_figures,
+    diagram_slot_fields,
     validate_diagram,
 )
 from .project_links import PROJECT_LINK_MAX_LENGTH, validate_project_link
@@ -568,6 +570,18 @@ class SiteContent(models.Model):
 class Project(models.Model):
     EDITORIAL_TEXT_FIELDS = ("seo_title", "seo_description")
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(diagram_1_mobile_image="") | ~models.Q(diagram_1_image=""),
+                name="project_diagram_1_mobile_requires_desktop",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(diagram_2_mobile_image="") | ~models.Q(diagram_2_image=""),
+                name="project_diagram_2_mobile_requires_desktop",
+            ),
+        ]
+
     # Basic project information
     title = models.CharField(max_length=200)
 
@@ -599,12 +613,22 @@ class Project(models.Model):
     )
 
     diagram_1_label = models.CharField(max_length=60, blank=True)
-    diagram_1_image = DiagramImageField(upload_to=DIAGRAM_UPLOAD_DIRECTORY, blank=True)
+    diagram_1_image = DiagramFileField(upload_to=DIAGRAM_UPLOAD_DIRECTORY, blank=True)
+    diagram_1_image_geometry = models.JSONField(default=dict, db_default={}, editable=False)
+    diagram_1_mobile_image = DiagramFileField(
+        upload_to=DIAGRAM_UPLOAD_DIRECTORY, blank=True, db_default="",
+    )
+    diagram_1_mobile_image_geometry = models.JSONField(default=dict, db_default={}, editable=False)
     diagram_1_caption = models.CharField(max_length=300, blank=True)
     diagram_1_alt = models.CharField(max_length=300, blank=True, verbose_name="Diagram 1 alt text")
 
     diagram_2_label = models.CharField(max_length=60, blank=True)
-    diagram_2_image = DiagramImageField(upload_to=DIAGRAM_UPLOAD_DIRECTORY, blank=True)
+    diagram_2_image = DiagramFileField(upload_to=DIAGRAM_UPLOAD_DIRECTORY, blank=True)
+    diagram_2_image_geometry = models.JSONField(default=dict, db_default={}, editable=False)
+    diagram_2_mobile_image = DiagramFileField(
+        upload_to=DIAGRAM_UPLOAD_DIRECTORY, blank=True, db_default="",
+    )
+    diagram_2_mobile_image_geometry = models.JSONField(default=dict, db_default={}, editable=False)
     diagram_2_caption = models.CharField(max_length=300, blank=True)
     diagram_2_alt = models.CharField(max_length=300, blank=True, verbose_name="Diagram 2 alt text")
 
@@ -725,22 +749,49 @@ class Project(models.Model):
     def save(
         self, force_insert=False, force_update=False, using=None, update_fields=None
     ):
+        using = using or router.db_for_write(type(self), instance=self)
         if update_fields is not None:
             update_fields = frozenset(update_fields)
+        elif not force_insert and using == self._state.db:
+            deferred = self.get_deferred_fields()
+            if deferred:
+                # Preserve Django's partial save for deferred instances so we can
+                # include the companion geometry when the file is being saved.
+                loaded = frozenset(
+                    field.attname for field in self._meta.concrete_fields
+                    if not field.primary_key and field.attname not in deferred
+                )
+                if loaded:
+                    update_fields = loaded
         _normalize_outer_whitespace(
             self, self.EDITORIAL_TEXT_FIELDS, update_fields=update_fields
         )
         if update_fields is None or "image" in update_fields:
             validate_pending_image(self.image)
         errors = {}
+        saved = {}
+        if update_fields is not None and self.pk is not None:
+            missing = {
+                field
+                for slot in DIAGRAM_SLOTS
+                if not update_fields.isdisjoint(diagram_slot_fields(slot))
+                for field in diagram_slot_fields(slot)
+                if field not in update_fields
+            }
+            if missing:
+                saved = type(self)._base_manager.using(using).filter(pk=self.pk).values(
+                    *missing
+                ).first() or {}
         for slot in DIAGRAM_SLOTS:
-            fields = (f"{slot}_image", f"{slot}_label", f"{slot}_alt", f"{slot}_caption")
-            if set(fields).isdisjoint(self.get_deferred_fields()) and (
-                update_fields is None or not update_fields.isdisjoint(fields)
-            ):
-                errors.update(validate_diagram(self, slot))
+            if update_fields is None or not update_fields.isdisjoint(diagram_slot_fields(slot)):
+                errors.update(validate_diagram(self, slot, saved))
         if errors:
             raise ValidationError(errors)
+        if update_fields is not None:
+            update_fields |= {
+                self._meta.get_field(name).geometry_field
+                for name in DIAGRAM_FILE_FIELDS if name in update_fields
+            }
 
         if not self.slug:
             base_slug = slugify(self.title) or "project"
@@ -762,11 +813,15 @@ class Project(models.Model):
 
 
 def image_is_referenced(name, using):
-    """Check the image fields that use the default storage namespace."""
+    """Protect referenced profile and project media from orphan inventory."""
     return (
         Profile._base_manager.using(using).filter(profile_image=name).exists()
         or Project._base_manager.using(using).filter(
-            models.Q(image=name) | models.Q(diagram_1_image=name) | models.Q(diagram_2_image=name)
+            models.Q(
+                ("image", name),
+                *((field, name) for field in DIAGRAM_FILE_FIELDS),
+                _connector=models.Q.OR,
+            )
         ).exists()
     )
 

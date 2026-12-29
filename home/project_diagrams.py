@@ -6,12 +6,14 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage, storages
 from django.db import models
-from django.db.models.fields.files import ImageFieldFile
+from django.db.models.fields.files import FieldFile, ImageFieldFile
 from django.templatetags.static import static
 
-from .validators import IMAGE_EXTENSIONS, open_validated_image
+from .diagram_svg import svg_dimensions
+from .validators import IMAGE_EXTENSIONS, MAX_IMAGE_BYTES, open_validated_image
 
 logger = logging.getLogger(__name__)
 
@@ -21,24 +23,54 @@ BUNDLED_DIAGRAMS = {
     "home/diagrams/automated-verification.png",
 }
 DIAGRAM_SLOTS = ("diagram_1", "diagram_2")
+DIAGRAM_FILE_FIELDS = tuple(
+    f"{slot}_{variant}" for slot in DIAGRAM_SLOTS for variant in ("image", "mobile_image")
+)
 
 
-class DiagramImageFile(ImageFieldFile):
+def validated_diagram_upload(upload):
+    # Validate a bounded snapshot and give storage the very same bytes.
+    if upload.size > MAX_IMAGE_BYTES:
+        raise ValidationError("Image files must be 5 MiB or smaller.", code="image_size")
+    position = upload.tell()
+    try:
+        upload.seek(0)
+        data = upload.read(MAX_IMAGE_BYTES + 1)
+    finally:
+        upload.seek(position)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValidationError("Image files must be 5 MiB or smaller.", code="image_size")
+
+    content = ContentFile(data)
+    if data.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<"):
+        width, height = svg_dimensions(data)
+        extension = "svg"
+        content.content_type = "image/svg+xml"
+    else:
+        with open_validated_image(content, strict=True) as image:
+            width, height = image.size
+            extension = IMAGE_EXTENSIONS[image.format]
+            content.content_type = f"image/{image.format.lower()}"
+        content.seek(0)
+    return content, extension, width, height
+
+
+class BundledDiagramURL:
     @property
     def url(self):
         if self.name in BUNDLED_DIAGRAMS:
             return static(self.name)
         return super().url
 
+
+class DiagramImageFile(BundledDiagramURL, ImageFieldFile):
     def save(self, name, content, save=True):
         with open_validated_image(content, strict=True) as image:
             extension = IMAGE_EXTENSIONS[image.format]
         super().save(f"{uuid4().hex}.{extension}", content, save)
 
 
-class DiagramImageField(models.ImageField):
-    attr_class = DiagramImageFile
-
+class DiagramStorage:
     @property
     def storage(self):
         if (
@@ -61,18 +93,100 @@ class DiagramImageField(models.ImageField):
         return name, path, args, kwargs
 
 
-def validate_diagram(project, slot):
-    image = getattr(project, f"{slot}_image")
+class DiagramImageField(DiagramStorage, models.ImageField):
+    """Historical field imported by migration 0025."""
+
+    attr_class = DiagramImageFile
+
+
+class DiagramFile(BundledDiagramURL, FieldFile):
+    @property
+    def dimensions(self):
+        if self.name in BUNDLED_DIAGRAMS:
+            return 960, 720
+        if self.name:
+            geometry = getattr(self.instance, self.field.geometry_field)
+            if geometry.get("name") == self.name:
+                return geometry["width"], geometry["height"]
+        return None, None
+
+    @property
+    def width(self):
+        return self.dimensions[0]
+
+    @property
+    def height(self):
+        return self.dimensions[1]
+
+    @property
+    def aspect_ratio(self):
+        width, height = self.dimensions
+        return width / height if height else None
+
+    def save(self, name, content, save=True):
+        content, extension, width, height = validated_diagram_upload(content)
+        super().save(f"{uuid4().hex}.{extension}", content, save=False)
+        setattr(self.instance, self.field.geometry_field, {
+            "name": self.name, "width": width, "height": height,
+        })
+        if save:
+            self.instance.save()
+
+    def delete(self, save=True):
+        # Clearing a reference retains the object for recovery and orphan inventory.
+        if not self:
+            return
+        if hasattr(self, "_file"):
+            self.close()
+            del self.file
+        self.name = None
+        self._committed = False
+        setattr(self.instance, self.field.attname, "")
+        setattr(self.instance, self.field.geometry_field, {})
+        if save:
+            self.instance.save(update_fields=[self.field.name])
+
+
+class DiagramFileField(DiagramStorage, models.FileField):
+    attr_class = DiagramFile
+
+    @property
+    def geometry_field(self):
+        return f"{self.name}_geometry"
+
+    def pre_save(self, model_instance, add):
+        file = super().pre_save(model_instance, add)
+        geometry = getattr(model_instance, self.geometry_field)
+        if not file or geometry.get("name") != file.name:
+            setattr(model_instance, self.geometry_field, {})
+        return file
+
+
+def diagram_slot_fields(slot):
+    return (f"{slot}_image", f"{slot}_mobile_image", f"{slot}_label", f"{slot}_alt")
+
+
+def validate_diagram(project, slot, saved_values=None):
+    desktop, mobile, label, alt = diagram_slot_fields(slot)
+    saved_values = saved_values or {}
     errors = {}
-    if image and not image._committed:
-        try:
-            with open_validated_image(image, strict=True):
-                pass
-        except ValidationError as error:
-            errors[image.field.name] = error
-    if image:
-        for field in (f"{slot}_label", f"{slot}_alt"):
-            if not getattr(project, field).strip():
+    images = [
+        saved_values[name] if name in saved_values else getattr(project, name)
+        for name in (desktop, mobile)
+    ]
+    for image in images:
+        if isinstance(image, FieldFile) and image and not image._committed:
+            try:
+                validated_diagram_upload(image)
+            except ValidationError as error:
+                errors[image.field.name] = error
+    desktop_image, mobile_image = images
+    if mobile_image and not desktop_image:
+        errors[desktop] = ValidationError("Add a desktop diagram before adding a mobile variant.")
+    if desktop_image or mobile_image:
+        for field in (label, alt):
+            value = saved_values[field] if field in saved_values else getattr(project, field)
+            if not value.strip():
                 errors[field] = ValidationError("Enter this text for the diagram.")
     return errors
 
@@ -84,6 +198,8 @@ class DiagramFigure:
     alt: str
     caption: str
     bundled: bool
+    width: int | float | None
+    height: int | float | None
 
 
 def diagram_figures(project):
@@ -103,6 +219,7 @@ def diagram_figures(project):
             logger.warning("Project diagram unavailable (%s)", type(error).__name__)
             continue
         if url:
+            width, height = image.dimensions
             figures.append(
                 DiagramFigure(
                     label,
@@ -110,6 +227,8 @@ def diagram_figures(project):
                     alt,
                     getattr(project, f"{slot}_caption").strip(),
                     bundled,
+                    width,
+                    height,
                 )
             )
     return figures
