@@ -51,6 +51,7 @@ def validated_diagram_upload(upload):
             width, height = image.size
             extension = IMAGE_EXTENSIONS[image.format]
             content.content_type = f"image/{image.format.lower()}"
+        content.seek(0)
     return content, extension, width, height
 
 

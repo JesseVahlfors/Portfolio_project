@@ -51,4 +51,18 @@ class Migration(migrations.Migration):
             name='diagram_2_image',
             field=home.project_diagrams.DiagramFileField(blank=True, upload_to='project_diagrams/uploads'),
         ),
+        migrations.AddConstraint(
+            model_name='project',
+            constraint=models.CheckConstraint(
+                condition=models.Q(diagram_1_mobile_image='') | ~models.Q(diagram_1_image=''),
+                name='project_diagram_1_mobile_requires_desktop',
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name='project',
+            constraint=models.CheckConstraint(
+                condition=models.Q(diagram_2_mobile_image='') | ~models.Q(diagram_2_image=''),
+                name='project_diagram_2_mobile_requires_desktop',
+            ),
+        ),
     ]

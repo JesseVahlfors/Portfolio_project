@@ -290,6 +290,12 @@ stored geometry for both variants in each slot. Apply it before running the
 updated application. Its database defaults support inserts from the previous
 release. Existing paths are retained and older uploads may have no geometry.
 
+PostgreSQL requires a desktop file whenever its slot has a mobile file. If an
+application rollback leaves migration 0027 applied, clear the affected mobile
+reference in the current admin before using the previous release to clear its
+desktop reference. Back up the database before reversing 0027, which drops the
+mobile references and stored geometry while retaining the media objects.
+
 Each mobile variant needs a desktop diagram, label, and alt text in the same
 slot. Upload a single-frame JPEG, PNG, or WebP up to 5 MiB and 4096 pixels per
 side, or a supported static UTF-8 SVG up to 256 KiB. For SVG upload copies, move

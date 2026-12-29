@@ -1,16 +1,20 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date
 from io import BytesIO
+from threading import Barrier
 from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection
+from django.db import IntegrityError, connection, connections
 from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from PIL import Image
 
+from . import project_diagrams
 from .models import Project
 from .test_project_diagrams import diagram_upload
 
@@ -108,6 +112,49 @@ def test_partial_save_validates_persisted_pair_and_updates_deferred_geometry():
     assert project.diagram_1_mobile_image.dimensions == (15, 35)
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("slot", ["diagram_1", "diagram_2"])
+def test_concurrent_partial_saves_cannot_leave_mobile_without_desktop(slot):
+    desktop, mobile = f"{slot}_image", f"{slot}_mobile_image"
+    desktop_path = "project_diagrams/uploads/saved.png"
+    project = Project.objects.create(
+        title="Concurrent variants", date_completed=date(2025, 6, 1),
+        **{desktop: desktop_path, f"{slot}_label": "Overview", f"{slot}_alt": "Overview"},
+    )
+    after_validation = Barrier(2, timeout=15)
+
+    def validate_then_wait(instance, slot_name, saved_values):
+        errors = project_diagrams.validate_diagram(instance, slot_name, saved_values)
+        assert not errors
+        # Both sessions have validated against the original pair before either UPDATE.
+        after_validation.wait()
+        return errors
+
+    def save_variant(field):
+        try:
+            instance = Project.objects.get(pk=project.pk)
+            setattr(instance, field, "" if field == desktop else svg_upload())
+            instance.save(update_fields=[field])
+            return field, "saved"
+        except IntegrityError as error:
+            return field, error.__cause__.diag.constraint_name
+        finally:
+            connections.close_all()
+
+    with patch("home.models.validate_diagram", side_effect=validate_then_wait):
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            outcomes = dict(executor.map(save_variant, (desktop, mobile)))
+
+    assert sorted(outcomes.values()) == [f"project_{slot}_mobile_requires_desktop", "saved"]
+    project.refresh_from_db()
+    if outcomes[desktop] == "saved":
+        assert not getattr(project, desktop)
+        assert not getattr(project, mobile)
+    else:
+        assert getattr(project, desktop).name == desktop_path
+        assert getattr(project, mobile).name.endswith(".svg")
+
+
 @pytest.mark.django_db
 def test_staff_without_project_change_permission_cannot_upload_variant(client, django_user_model):
     staff = django_user_model.objects.create_user("reader", is_staff=True)
@@ -157,6 +204,102 @@ def test_invalid_svg_rejected_before_any_variant_writes(body, geometry, prefix):
             project.save()
         assert "diagram_1_mobile_image" in error.value.message_dict
     save.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "URL(#shadow)",
+        "url( #shadow )",
+        "url(/* note */#shadow)",
+        "url('#shadow')",
+        r"url(\#shadow)",
+    ],
+)
+def test_svg_filter_requires_exact_local_reference_syntax(reference):
+    body = (
+        '<defs><filter id="shadow"><feDropShadow/></filter></defs>'
+        f'<rect filter="{reference}"/>'
+    )
+    with pytest.raises(ValidationError) as error:
+        project_diagrams.validated_diagram_upload(svg_upload(body))
+    assert error.value.code == "invalid_diagram_svg"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            '<defs><marker id="arrow"/></defs><rect filter="url(#arrow)"/>',
+            id="filter-reference-to-marker",
+        ),
+        pytest.param(
+            '<defs><filter id="shadow"/></defs><line marker-end="url(#shadow)"/>',
+            id="marker-reference-to-filter",
+        ),
+        pytest.param(
+            '<defs><filter id="shadow"/><marker id="arrow">'
+            '<rect filter="url(#shadow)"/></marker></defs>',
+            id="reference-inside-definition",
+        ),
+        pytest.param(
+            '<defs><marker id="duplicate"/><filter id="duplicate"/></defs>',
+            id="duplicate-id-across-elements",
+        ),
+        pytest.param(
+            '<defs><filter id="shadow"><feDropShadow/><feDropShadow/></filter></defs>',
+            id="multiple-shadows",
+        ),
+    ],
+)
+def test_svg_local_references_and_definitions_are_bounded(body):
+    with pytest.raises(ValidationError) as error:
+        project_diagrams.validated_diagram_upload(svg_upload(body))
+    assert error.value.code == "invalid_diagram_svg"
+
+
+def test_svg_rejects_repeated_id_attribute_on_one_element():
+    upload = svg_upload('<rect id="first" id="second"/>')
+    with pytest.raises(ValidationError) as error:
+        project_diagrams.validated_diagram_upload(upload)
+    assert error.value.code == "invalid_diagram_xml"
+
+
+def test_svg_accepts_matching_local_marker_and_filter_references():
+    upload = svg_upload(STATIC_DIAGRAM)
+    content, extension, width, height = project_diagrams.validated_diagram_upload(upload)
+    assert (extension, width, height) == ("svg", 31.5, 63)
+    assert content.read() == upload.read()
+
+
+@pytest.mark.django_db
+def test_raster_storage_receives_rewound_validated_bytes(monkeypatch):
+    upload = diagram_upload()
+    expected = upload.read()
+    upload.seek(0)
+    project = Project(
+        title="Raster snapshot", date_completed=date(2025, 6, 1),
+        diagram_1_image=upload, diagram_1_label="Overview", diagram_1_alt="Overview",
+    )
+    storage = project.diagram_1_image.storage
+    store = storage.save
+    validate = project_diagrams.open_validated_image
+
+    @contextmanager
+    def validate_and_leave_at_end(content, *, strict):
+        with validate(content, strict=strict) as image:
+            yield image
+        content.seek(0, 2)
+
+    def store_from_start(name, content, **kwargs):
+        assert content.tell() == 0
+        return store(name, content, **kwargs)
+
+    monkeypatch.setattr(project_diagrams, "open_validated_image", validate_and_leave_at_end)
+    monkeypatch.setattr(storage, "save", store_from_start)
+    project.save()
+    with project.diagram_1_image.open("rb") as stored:
+        assert stored.read() == expected
 
 
 @pytest.mark.django_db

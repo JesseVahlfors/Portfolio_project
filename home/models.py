@@ -570,6 +570,18 @@ class SiteContent(models.Model):
 class Project(models.Model):
     EDITORIAL_TEXT_FIELDS = ("seo_title", "seo_description")
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(diagram_1_mobile_image="") | ~models.Q(diagram_1_image=""),
+                name="project_diagram_1_mobile_requires_desktop",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(diagram_2_mobile_image="") | ~models.Q(diagram_2_image=""),
+                name="project_diagram_2_mobile_requires_desktop",
+            ),
+        ]
+
     # Basic project information
     title = models.CharField(max_length=200)
 
