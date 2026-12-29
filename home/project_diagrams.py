@@ -4,7 +4,9 @@ import logging
 from dataclasses import dataclass
 from uuid import uuid4
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.files.storage import default_storage, storages
 from django.db import models
 from django.db.models.fields.files import ImageFieldFile
 from django.templatetags.static import static
@@ -36,6 +38,27 @@ class DiagramImageFile(ImageFieldFile):
 
 class DiagramImageField(models.ImageField):
     attr_class = DiagramImageFile
+
+    @property
+    def storage(self):
+        if (
+            self._storage is default_storage
+            and not hasattr(self, "_storage_callable")
+            and "project_diagrams" in settings.STORAGES
+        ):
+            return storages["project_diagrams"]
+        return self._storage
+
+    @storage.setter
+    def storage(self, storage):
+        self._storage = storage
+
+    def deconstruct(self):
+        name, path, args, kwargs = super().deconstruct()
+        # The diagram backend is a runtime default, independent of migration state.
+        if self._storage is default_storage and not hasattr(self, "_storage_callable"):
+            kwargs.pop("storage", None)
+        return name, path, args, kwargs
 
 
 def validate_diagram(project, slot):
