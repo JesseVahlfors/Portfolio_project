@@ -16,6 +16,7 @@ from django.urls import reverse
 from PIL import Image
 from pytest_django.asserts import assertContains
 
+from . import models
 from .models import Project, SiteContent
 
 
@@ -42,6 +43,53 @@ def diagram_upload(size=(40, 30)):
     with BytesIO() as data:
         Image.new("RGB", size, "white").save(data, "PNG")
         return SimpleUploadedFile("diagram.png", data.getvalue(), "image/png")
+
+
+@pytest.fixture
+def project_with_diagram(db, slot):
+    return Project.objects.create(
+        title="Diagram caption",
+        date_completed=date(2025, 6, 1),
+        **{
+            f"{slot}_image": "project_diagrams/uploads/saved.png",
+            f"{slot}_label": "Overview",
+            f"{slot}_alt": "Original description",
+            f"{slot}_caption": "Original caption",
+        },
+    )
+
+
+@pytest.mark.parametrize("slot", ["diagram_1", "diagram_2"])
+def test_deferred_caption_still_validates_changed_alt(project_with_diagram, slot):
+    caption_field = f"{slot}_caption"
+    alt_field = f"{slot}_alt"
+    project = Project.objects.defer(caption_field).get(pk=project_with_diagram.pk)
+    assert project.get_deferred_fields() == {caption_field}
+    setattr(project, alt_field, "")
+
+    with pytest.raises(ValidationError) as error:
+        project.save()
+
+    assert alt_field in error.value.error_dict
+    project.refresh_from_db(fields=[alt_field, caption_field])
+    assert getattr(project, alt_field) == "Original description"
+    assert getattr(project, caption_field) == "Original caption"
+
+
+@pytest.mark.parametrize("slot", ["diagram_1", "diagram_2"])
+def test_caption_only_update_skips_diagram_validation(project_with_diagram, slot):
+    caption_field = f"{slot}_caption"
+    image_field = f"{slot}_image"
+    original_image = getattr(project_with_diagram, image_field).name
+    setattr(project_with_diagram, caption_field, "Updated caption")
+
+    with patch.object(models, "validate_diagram", wraps=models.validate_diagram) as validator:
+        project_with_diagram.save(update_fields=[caption_field])
+
+    validator.assert_not_called()
+    project_with_diagram.refresh_from_db()
+    assert getattr(project_with_diagram, caption_field) == "Updated caption"
+    assert getattr(project_with_diagram, image_field).name == original_image
 
 
 @pytest.mark.django_db
