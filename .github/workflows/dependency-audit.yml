@@ -1,0 +1,61 @@
+name: dependency-audit
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened]
+    paths:
+      - .python-version
+      - requirements.txt
+      - requirements-dev.txt
+      - .github/workflows/dependency-audit.yml
+      - scripts/ci/dependency_audit.py
+      - scripts/ci/dependency_audit_tests.py
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: dependency-audit (${{ matrix.environment }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: runtime
+            requirements: requirements.txt
+          - environment: dev
+            requirements: requirements-dev.txt
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: .python-version
+      - name: Install and verify pinned project dependencies
+        env:
+          REQUIREMENTS_FILE: ${{ matrix.requirements }}
+        run: |
+          python --version
+          python -m venv "$RUNNER_TEMP/portfolio-project"
+          interpreter="$RUNNER_TEMP/portfolio-project/bin/python"
+          "$interpreter" -m pip install -r "$REQUIREMENTS_FILE"
+          "$interpreter" -m pip check
+          "$interpreter" -m pip freeze > "$RUNNER_TEMP/installed.txt"
+          cat "$RUNNER_TEMP/installed.txt"
+      - name: Scan the installed project pins and verify the advisories
+        run: |
+          python -m venv "$RUNNER_TEMP/portfolio-audit"
+          "$RUNNER_TEMP/portfolio-audit/bin/python" -m pip install pip-audit==2.10.1
+          auditor="$RUNNER_TEMP/portfolio-audit/bin/pip-audit"
+          "$auditor" --version
+          report="$RUNNER_TEMP/advisories.json"
+          status=0
+          "$auditor" --strict --vulnerability-service pypi --no-deps --disable-pip \
+            --format json --aliases on --desc off --output "$report" \
+            -r "$RUNNER_TEMP/installed.txt" || status=$?
+          python -m scripts.ci.dependency_audit "$RUNNER_TEMP/installed.txt" "$report" "$status"
