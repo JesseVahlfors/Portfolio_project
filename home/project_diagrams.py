@@ -2,8 +2,6 @@
 
 import logging
 from dataclasses import dataclass
-from fractions import Fraction
-from math import ceil
 from uuid import uuid4
 
 from django.conf import settings
@@ -230,9 +228,17 @@ def resolve_diagram_variant(image):
     if width and height:
         # HTML dimensions are integers, but an SVG viewBox can be fractional.
         if width % 1 or height % 1:
-            ratio = (Fraction(str(width)) / Fraction(str(height))).limit_denominator(ceil(height))
-            scale = ceil(height / ratio.denominator)
-            width, height = max(1, ratio.numerator * scale), ratio.denominator * scale
+            short_side, long_side = sorted((width, height))
+            if long_side < 2:
+                # Give tiny viewBoxes enough pixels to express their proportions.
+                scale = 2 / short_side
+            else:
+                scale = max(1, round(short_side)) / short_side
+                # Keep the native footprint if rounding both axes together would resize it.
+                if abs(long_side * scale - long_side) > 1:
+                    scale = 1
+            width = max(1, round(width * scale))
+            height = max(1, round(height * scale))
         return DiagramVariant(url, bundled, int(width), int(height))
     return DiagramVariant(url, bundled, None, None)
 
