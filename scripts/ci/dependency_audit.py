@@ -6,8 +6,6 @@ import re
 from pathlib import Path
 
 TRACKED = {
-    ("docutils", "0.21.2", "CVE-2026-144963"): "#186",
-    ("docutils", "0.21.2", "CVE-2026-144966"): "#186",
     ("pillow", "13.0.0", "CVE-2026-137940"): "#187",
 }
 
