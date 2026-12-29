@@ -2,6 +2,8 @@
 
 import logging
 from dataclasses import dataclass
+from fractions import Fraction
+from math import ceil
 from uuid import uuid4
 
 from django.conf import settings
@@ -192,43 +194,69 @@ def validate_diagram(project, slot, saved_values=None):
 
 
 @dataclass(frozen=True)
+class DiagramVariant:
+    url: str
+    bundled: bool
+    width: int | None
+    height: int | None
+
+
+@dataclass(frozen=True)
 class DiagramFigure:
     label: str
     url: str
     alt: str
     caption: str
     bundled: bool
-    width: int | float | None
-    height: int | float | None
+    width: int | None
+    height: int | None
+    mobile: DiagramVariant | None
+
+
+def resolve_diagram_variant(image):
+    if not image:
+        return None
+    bundled = image.name in BUNDLED_DIAGRAMS
+    try:
+        if not bundled and not image.storage.exists(image.name):
+            return None
+        url = image.url
+    except Exception as error:
+        logger.warning("Project diagram unavailable (%s)", type(error).__name__)
+        return None
+    if not url:
+        return None
+    width, height = image.dimensions
+    if width and height:
+        # HTML dimensions are integers, but an SVG viewBox can be fractional.
+        if width % 1 or height % 1:
+            ratio = (Fraction(str(width)) / Fraction(str(height))).limit_denominator(ceil(height))
+            scale = ceil(height / ratio.denominator)
+            width, height = max(1, ratio.numerator * scale), ratio.denominator * scale
+        return DiagramVariant(url, bundled, int(width), int(height))
+    return DiagramVariant(url, bundled, None, None)
 
 
 def diagram_figures(project):
     figures = []
     for slot in DIAGRAM_SLOTS:
-        image = getattr(project, f"{slot}_image")
         label = getattr(project, f"{slot}_label").strip()
         alt = getattr(project, f"{slot}_alt").strip()
-        if not (image and label and alt):
+        if not (label and alt):
             continue
-        bundled = image.name in BUNDLED_DIAGRAMS
-        try:
-            if not bundled and not image.storage.exists(image.name):
-                continue
-            url = image.url
-        except Exception as error:
-            logger.warning("Project diagram unavailable (%s)", type(error).__name__)
+        desktop = resolve_diagram_variant(getattr(project, f"{slot}_image"))
+        if desktop is None:
             continue
-        if url:
-            width, height = image.dimensions
-            figures.append(
-                DiagramFigure(
-                    label,
-                    url,
-                    alt,
-                    getattr(project, f"{slot}_caption").strip(),
-                    bundled,
-                    width,
-                    height,
-                )
+        figures.append(
+            DiagramFigure(
+                label=label,
+                url=desktop.url,
+                alt=alt,
+                caption=getattr(project, f"{slot}_caption").strip(),
+                bundled=desktop.bundled,
+                width=desktop.width,
+                height=desktop.height,
+                mobile=resolve_diagram_variant(getattr(project, f"{slot}_mobile_image")),
             )
+        )
     return figures

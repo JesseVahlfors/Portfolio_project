@@ -1,10 +1,17 @@
 <figure class="mt-6">
-  <img
-    src="{{ diagram.url }}"
-    alt="{{ diagram.alt }}"
-    {% if diagram.bundled %}width="960" height="720"{% endif %}
-    loading="lazy"
-    class="block h-auto max-w-full"
-  >
+  <picture{% if diagram.bundled and not diagram.mobile %} class="project-diagram-bundled"{% endif %}>
+    {% if diagram.mobile %}
+      <source media="(max-width: 639px)" srcset="{{ diagram.mobile.url }}"
+        {% if diagram.mobile.width and diagram.mobile.height %}width="{{ diagram.mobile.width }}" height="{{ diagram.mobile.height }}"{% endif %}
+      >
+    {% endif %}
+    <img
+      src="{{ diagram.url }}"
+      alt="{{ diagram.alt }}"
+      {% if diagram.width and diagram.height %}width="{{ diagram.width }}" height="{{ diagram.height }}"{% endif %}
+      loading="{% if eager %}eager{% else %}lazy{% endif %}"
+      class="block h-auto max-w-full"
+    >
+  </picture>
   {% if diagram.caption %}<figcaption class="mt-2">{{ diagram.caption }}</figcaption>{% endif %}
 </figure>

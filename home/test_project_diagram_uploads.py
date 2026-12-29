@@ -70,6 +70,7 @@ def test_admin_pairs_variants_and_captures_geometry(client, django_user_model, s
     assert mobile_file.name.endswith(".svg")
     (figure,) = project.diagrams
     assert (figure.width, figure.height) == (40, 30)
+    assert (figure.mobile.width, figure.mobile.height) == (32, 64)
 
     setattr(project, mobile, svg_upload(geometry='width="90px" height="60"'))
     project.save(update_fields=[mobile])
