@@ -1,5 +1,7 @@
 -r requirements.txt
 
 coverage==7.13.0
+execnet==2.1.2
 pytest-cov==7.0.0
+pytest-xdist==3.8.0
 ruff==0.14.10
