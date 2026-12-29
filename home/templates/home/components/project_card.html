@@ -1,4 +1,4 @@
-<li class="home-card home-project{% if lead %} home-project-lead{% endif %}">
+<li class="home-card home-project relative{% if lead %} home-project-lead{% endif %}">
   <div class="home-project-copy home-card-padding">
     <h{{ heading_level|default:3 }} class="home-card-heading">{{ project.title }}</h{{ heading_level|default:3 }}>
     {% if project.list_summary %}<p>{{ project.list_summary }}</p>{% endif %}
@@ -10,7 +10,9 @@
       {% endif %}
     {% endwith %}
     {% with details_url=project.public_detail_url %}
-      {% if details_url %}<a class="home-link self-start" href="{{ details_url }}">Project details<span class="sr-only"> for {{ project.title }}</span></a>{% endif %}
+      {% if details_url %}
+        <a class="home-link home-project-link" href="{{ details_url }}">View project <span aria-hidden="true">&rarr;</span><span class="sr-only">: {{ project.title }}</span></a>
+      {% endif %}
     {% endwith %}
   </div>
   {% if project.image %}
