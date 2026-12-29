@@ -347,7 +347,7 @@
   }
 
   .home-project {
-    @apply flex flex-col gap-0;
+    @apply isolate flex flex-col gap-0;
   }
 
   .home-project-lead {
@@ -362,8 +362,30 @@
     margin-block-start: auto;
   }
 
+  .home-project-link::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Keep future secondary controls above the stretched link with relative z-10. */
+  .home-project:has(.home-project-link:hover),
+  .home-project:has(.home-project-link:focus-visible) {
+    border-color: var(--accent-green);
+    box-shadow: 0 4px 14px rgb(29 78 62 / 14%);
+  }
+
+  .home-project:has(.home-project-link:focus-visible) {
+    outline: var(--focus-ring);
+    outline-offset: 3px;
+  }
+
+  .home-project:has(.home-project-link:focus-visible) .home-project-link:focus-visible {
+    outline: none;
+  }
+
   .home-project-media {
-    @apply order-first aspect-[16/10] w-full bg-warm-recessed object-cover object-top;
+    @apply order-first aspect-[16/10] w-full bg-warm-recessed object-contain;
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
 

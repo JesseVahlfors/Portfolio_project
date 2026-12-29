@@ -35,7 +35,8 @@ def test_unselected_featured_tracker_does_not_render_proof(
     assert b"data-proof>" not in response.content
     assert b'href="#projects">See featured work' in response.content
     assert (
-        b'href="/projects/job-application-tracker/">Project details' in response.content
+        b'href="/projects/job-application-tracker/" '
+        b'aria-label="View project: Job Application Tracker">View project' in response.content
     )
 
 

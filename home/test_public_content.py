@@ -4,13 +4,36 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.db import connection
-from django.test import TestCase, override_settings
+from django.template.loader import render_to_string
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
 
 from .models import Profile, Project, SiteContent
+
+
+class ProjectCardTests(SimpleTestCase):
+    def test_card_has_one_named_detail_link_when_the_route_can_be_reversed(self):
+        project = Project(title="Example Project", slug="example-project")
+        html = render_to_string("home/components/project_card.html", {"project": project})
+
+        self.assertInHTML(
+            '<a class="home-link home-project-link" href="/projects/example-project/" '
+            'aria-label="View project: Example Project">View project &rarr;</a>',
+            html,
+            count=1,
+        )
+        self.assertEqual(html.count("<a "), 1)
+
+    def test_card_with_an_unroutable_slug_has_no_action(self):
+        project = Project(title="Example Project", slug="legacy slug")
+        html = render_to_string("home/components/project_card.html", {"project": project})
+
+        self.assertInHTML('<h3 class="home-card-heading">Example Project</h3>', html)
+        self.assertNotIn("<a ", html)
+        self.assertNotIn("View project", html)
 
 
 class PublicContentTests(TestCase):
@@ -210,7 +233,7 @@ class PublicContentTests(TestCase):
 
         self.assertTemplateUsed(response, "home/components/project_card.html")
         self.assertContains(response, '<ul class="home-projects" role="list">', count=1)
-        self.assertContains(response, '<li class="home-card home-project">', count=1)
+        self.assertContains(response, '<li class="home-card home-project relative">', count=1)
         self.assertContains(
             response, '<h2 class="home-card-heading">Example Project</h2>', html=True
         )
