@@ -103,10 +103,23 @@ jobs:
           test ! -e theme/static_src/node_modules
           test ! -e theme/static/css/dist
           test ! -e staticfiles
-      - name: Install pinned build dependencies
+      - name: Install pinned runtime and Node.js build dependencies
         run: |
-          python -m pip install -r requirements-dev.txt
+          python -m venv "$RUNNER_TEMP/portfolio-runtime"
+          "$RUNNER_TEMP/portfolio-runtime/bin/python" -m pip install -r requirements.txt
+          echo "$RUNNER_TEMP/portfolio-runtime/bin" >> "$GITHUB_PATH"
           npm ci --include=dev --prefix theme/static_src
+      - name: Verify the runtime-only install
+        run: |
+          python -m pip check
+          installed="$RUNNER_TEMP/portfolio-runtime.txt"
+          python -m pip freeze > "$installed"
+          if grep -Ei '^(pytest([_-][^=]+)?|iniconfig|pluggy|djangorestframework[-_]simplejwt|pyjwt|bleach)==' "$installed"; then
+            echo 'Unexpected test, JWT, or Bleach package in the runtime install.' >&2
+            exit 1
+          fi
+          echo "Runtime install contains $(wc -l < "$installed") project packages."
+          echo 'Runtime install excludes pytest tooling, SimpleJWT, PyJWT, and Bleach.'
       - name: Build Tailwind and collect static files
         run: |
           npm run build --prefix theme/static_src

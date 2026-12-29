@@ -6,7 +6,7 @@ in `.python-version` and `.nvmrc`. Create and activate a fresh Python virtual
 environment, then install the pinned dependencies.
 
 ```sh
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements.txt
 npm ci --include=dev --prefix theme/static_src
 ```
 
