@@ -14,10 +14,10 @@
   </header>
 
   <div class="shell-container home-section space-y-5">
-    <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:gap-y-4">
 
       <!-- COMPRESS -->
-      <section class="home-card home-card-padding space-y-4">
+      <section class="home-card home-card-padding min-w-0 space-y-4 lg:row-span-5 lg:grid lg:grid-rows-subgrid lg:space-y-0">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="home-card-heading">Compress</h2>
           <p class="text-sm">Max ~250 KB</p>
@@ -28,7 +28,7 @@
           hx-target="#compression-result"
           hx-swap="innerHTML"
           hx-validate="true"
-          class="space-y-4"
+          class="space-y-4 lg:row-span-3 lg:grid lg:grid-rows-subgrid lg:space-y-0"
         >
           {% csrf_token %}
 
@@ -82,7 +82,7 @@
         </form>
 
         <!-- Compression results card -->
-        <div class="demo-output">
+        <div class="demo-output lg:self-start">
           <h3 class="home-card-heading mb-2">Results</h3>
 
           <div id="compression-result" class="text-sm"></div>
@@ -91,7 +91,7 @@
       </section>
 
       <!-- DECOMPRESS -->
-      <section class="home-card home-card-padding space-y-4">
+      <section class="home-card home-card-padding min-w-0 space-y-4 lg:row-span-5 lg:grid lg:grid-rows-subgrid lg:space-y-0">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="home-card-heading">Decompress</h2>
           <p class="text-sm">Paste base64</p>
@@ -102,11 +102,11 @@
           hx-target="#decompress-result"
           hx-swap="innerHTML"
           hx-validate="true"
-          class="space-y-4"
+          class="space-y-4 lg:row-span-3 lg:grid lg:grid-rows-subgrid lg:space-y-0"
         >
           {% csrf_token %}
 
-          <label for="decompress-input" class="demo-label">Compressed data (base64)</label>
+          <label for="decompress-input" class="demo-label lg:mb-0 lg:self-end">Compressed data (base64)</label>
           <textarea
             id="decompress-input"
             name="compressed_b64"
@@ -133,7 +133,7 @@
         </form>
 
         <!-- Decompression results card -->
-        <div class="demo-output">
+        <div class="demo-output lg:self-start">
           <h3 class="home-card-heading mb-2">Output</h3>
 
           <div id="decompress-result" class="text-sm"></div>
