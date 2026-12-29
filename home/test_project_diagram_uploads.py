@@ -13,6 +13,7 @@ from django.db import IntegrityError, connection, connections
 from django.db.migrations.executor import MigrationExecutor
 from django.urls import reverse
 from PIL import Image
+from pytest_django.asserts import assertContains
 
 from . import project_diagrams
 from .models import Project
@@ -39,6 +40,33 @@ STATIC_DIAGRAM = """
 <rect x="3" y="12" width="10" height="10" fill="rgba(210,230,240,0.2)"/>
 <text x="1" y="12" font-family='"Segoe UI", sans-serif' font-weight="700">A &amp; B</text>
 """
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("geometry", "width", "height"),
+    [('viewBox="0 0 400 499.5"', 400, 500), ('viewBox="0 0 1.5 1"', 3, 2)],
+)
+def test_fractional_viewbox_reserves_intrinsic_size(client, geometry, width, height):
+    project = Project.objects.create(
+        title="Fractional viewBox",
+        date_completed=date(2025, 6, 1),
+        diagram_1_image=svg_upload(geometry=geometry),
+        diagram_1_mobile_image=svg_upload(geometry=geometry),
+        diagram_1_label="Overview",
+        diagram_1_alt="Diagram overview",
+    )
+    response = client.get(project.get_absolute_url())
+    assertContains(
+        response,
+        f'<picture><source media="(max-width: 639px)" '
+        f'srcset="{project.diagram_1_mobile_image.url}" width="{width}" height="{height}">'
+        f'<img src="{project.diagram_1_image.url}" alt="Diagram overview" '
+        f'width="{width}" height="{height}" loading="lazy" class="block h-auto max-w-full">'
+        '</picture>',
+        count=1,
+        html=True,
+    )
 
 
 @pytest.mark.django_db
@@ -70,6 +98,7 @@ def test_admin_pairs_variants_and_captures_geometry(client, django_user_model, s
     assert mobile_file.name.endswith(".svg")
     (figure,) = project.diagrams
     assert (figure.width, figure.height) == (40, 30)
+    assert (figure.mobile.width, figure.mobile.height) == (32, 64)
 
     setattr(project, mobile, svg_upload(geometry='width="90px" height="60"'))
     project.save(update_fields=[mobile])

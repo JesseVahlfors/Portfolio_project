@@ -10,7 +10,7 @@
   {% for diagram in diagrams %}
     <div id="proof-panel-{{ forloop.counter }}" data-proof-panel>
       <h3 class="home-eyebrow" data-proof-heading>{{ diagram.label }}</h3>
-      {% include "home/partials/project_diagram.html" with diagram=diagram only %}
+      {% include "home/partials/project_diagram.html" with diagram=diagram eager=forloop.first only %}
     </div>
   {% endfor %}
 </div>

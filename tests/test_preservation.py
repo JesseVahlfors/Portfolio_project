@@ -171,10 +171,10 @@ class ProjectRouteTests(TestCase):
                 self.assertIsNotNone(finders.find(path))
                 self.assertContains(
                     response,
-                    f'<figure class="mt-6">'
+                    '<figure class="mt-6"><picture class="project-diagram-bundled">'
                     f'<img src="{static(path)}" alt="{alt}" width="960" height="720" '
                     'loading="lazy" class="block h-auto max-w-full">'
-                    f'<figcaption class="mt-2">{caption}</figcaption></figure>',
+                    f'</picture><figcaption class="mt-2">{caption}</figcaption></figure>',
                     html=True,
                     count=1,
                 )

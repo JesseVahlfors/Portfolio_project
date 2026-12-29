@@ -1,5 +1,6 @@
 from datetime import date
 from io import BytesIO, StringIO
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import Permission
@@ -37,10 +38,70 @@ def test_unselected_featured_tracker_does_not_render_proof(
     )
 
 
-def diagram_upload():
+def diagram_upload(size=(40, 30)):
     with BytesIO() as data:
-        Image.new("RGB", (40, 30), "white").save(data, "PNG")
+        Image.new("RGB", size, "white").save(data, "PNG")
         return SimpleUploadedFile("diagram.png", data.getvalue(), "image/png")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mobile_state", ["available", "blank", "missing", "storage_error", "legacy"])
+def test_shared_picture_uses_resolvable_mobile_variant(
+    client, django_assert_num_queries, mobile_state,
+):
+    project = Project.objects.create(
+        title="Responsive case study",
+        date_completed=date(2025, 6, 1),
+        is_featured=True,
+        diagram_1_image=diagram_upload(),
+        diagram_1_mobile_image=(
+            diagram_upload((28, 48)) if mobile_state not in {"blank", "legacy"} else ""
+        ),
+        diagram_1_label="Deployment",
+        diagram_1_alt="A build artifact flows to the host",
+        diagram_1_caption="How the service deploys",
+    )
+    SiteContent.objects.filter(pk=1).update(home_proof_project=project)
+    if mobile_state == "legacy":
+        Project.objects.filter(pk=project.pk).update(diagram_1_image_geometry={})
+    desktop, mobile = project.diagram_1_image, project.diagram_1_mobile_image
+    expected_checks = [desktop.name] + ([mobile.name] if mobile else [])
+    desktop_dimensions = '' if mobile_state == "legacy" else 'width="40" height="30" '
+
+    storage_exists = desktop.storage.exists
+
+    def check_file(name):
+        if mobile and name == mobile.name:
+            if mobile_state == "storage_error":
+                raise OSError("mobile storage unavailable")
+            return mobile_state == "available" and storage_exists(name)
+        return storage_exists(name)
+
+    for path, budget, loadings in (
+        ("/", 4, ("eager", "lazy")),
+        (project.get_absolute_url(), 3, ("lazy",)),
+    ):
+        with patch.object(desktop.storage, "exists", side_effect=check_file) as check:
+            with django_assert_num_queries(budget):
+                response = client.get(path)
+        source = ""
+        if mobile_state == "available":
+            source = (
+                f'<source media="(max-width: 639px)" srcset="{mobile.url}" '
+                'width="28" height="48">'
+            )
+        for loading in set(loadings):
+            assertContains(
+                response,
+                f'<figure class="mt-6"><picture>{source}'
+                f'<img src="{desktop.url}" alt="{project.diagram_1_alt}" '
+                f'{desktop_dimensions}loading="{loading}" class="block h-auto max-w-full">'
+                '</picture><figcaption class="mt-2">How the service deploys</figcaption>'
+                '</figure>',
+                count=loadings.count(loading),
+                html=True,
+            )
+        assert [call.args[0] for call in check.call_args_list] == expected_checks
 
 
 @pytest.mark.django_db

@@ -332,8 +332,12 @@
 
   .home-proof figure img,
   .home-project-diagram figure img {
-    @apply w-full bg-warm-recessed;
+    @apply w-full;
     border-radius: var(--radius-md);
+  }
+
+  :is(.home-proof, .home-project-diagram) .project-diagram-bundled img {
+    @apply bg-warm-recessed;
     mix-blend-mode: multiply;
     filter: sepia(0.08) brightness(1.04) contrast(1.02);
   }
