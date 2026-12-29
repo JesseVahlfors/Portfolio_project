@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from scripts.ci.dependency_audit import main
 
-PINS = "Docutils==0.21.2\nPillow==13.0.0\npytest_django==4.11.1\n"
+PINS = "Docutils==0.23.1\nPillow==13.0.0\npytest_django==4.11.1\n"
 
 
 def result(name, version, *advisories):
@@ -19,7 +19,7 @@ def result(name, version, *advisories):
 
 def tracked_findings():
     return [
-        result("docutils", "0.21.2", "CVE-2026-144963", "CVE-2026-144966"),
+        result("docutils", "0.23.1"),
         result("pillow", "13.0.0", "CVE-2026-137940"),
         result("pytest-django", "4.11.1"),
     ]
@@ -43,30 +43,36 @@ class DependencyAuditTests(unittest.TestCase):
         with redirect_stdout(output):
             self.run_audit(tracked_findings())
         log = output.getvalue()
-        self.assertIn("Audited 3 installed project packages. Found 3 advisories.", log)
-        self.assertEqual(log.count("Tracked by #186 for docutils==0.21.2"), 2)
+        self.assertIn("Audited 3 installed project packages. Found 1 advisories.", log)
         self.assertIn("Tracked by #187 for pillow==13.0.0", log)
-        for advisory in ("CVE-2026-144963", "CVE-2026-144966", "CVE-2026-137940"):
-            self.assertIn(advisory, log)
+        self.assertIn("CVE-2026-137940", log)
 
     def test_report_with_no_findings_passes(self):
-        rows = [result("docutils", "0.21.2"), result("pillow", "13.0.0"), result("pytest-django", "4.11.1")]
+        rows = [result("docutils", "0.23.1"), result("pillow", "13.0.0"), result("pytest-django", "4.11.1")]
         with redirect_stdout(io.StringIO()):
             self.run_audit(rows, status=0)
 
     def test_new_advisory_on_tracked_package_fails_and_is_visible(self):
         rows = tracked_findings()
-        rows[0]["vulns"].append({"id": "SYNTHETIC-NEW"})
+        rows[1]["vulns"].append({"id": "SYNTHETIC-NEW"})
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaisesRegex(SystemExit, "Unexpected advisories: SYNTHETIC-NEW"):
             self.run_audit(rows)
-        self.assertIn('Unexpected advisory for docutils==0.21.2: {"id": "SYNTHETIC-NEW"}', output.getvalue())
+        self.assertIn('Unexpected advisory for pillow==13.0.0: {"id": "SYNTHETIC-NEW"}', output.getvalue())
 
     def test_tracked_advisory_on_a_different_version_fails(self):
         rows = tracked_findings()
-        rows[0]["version"] = "0.21.1"
-        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "Unexpected advisories: CVE-2026-144963"):
-            self.run_audit(rows, pins=PINS.replace("0.21.2", "0.21.1"))
+        rows[1]["version"] = "13.0.1"
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "Unexpected advisories: CVE-2026-137940"):
+            self.run_audit(rows, pins=PINS.replace("13.0.0", "13.0.1"))
+
+    def test_removed_docutils_exceptions_fail_for_the_old_pin(self):
+        rows = tracked_findings()
+        rows[0] = result("docutils", "0.21.2", "CVE-2026-144963", "CVE-2026-144966")
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(
+            SystemExit, "Unexpected advisories: CVE-2026-144963, CVE-2026-144966"
+        ):
+            self.run_audit(rows, pins=PINS.replace("0.23.1", "0.21.2"))
 
     def test_incomplete_report_fails(self):
         cases = (
