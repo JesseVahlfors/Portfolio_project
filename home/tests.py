@@ -666,7 +666,7 @@ class ContactFormTests(BaseTestWithTempMedia):
         verify.return_value.status_code = 200
         verify.return_value.json.return_value = {"success": True}
         for outcome in (0, OSError("Synthetic service failure")):
-            with self.subTest(outcome=outcome), patch(
+            with self.subTest(outcome=repr(outcome)), patch(
                 "home.views.EmailMessage.send", side_effect=[outcome]
             ), self.assertNumQueries(0):
                 response = self.client.post(

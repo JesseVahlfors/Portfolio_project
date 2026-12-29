@@ -93,6 +93,12 @@ def project_data(link):
     }
 
 
+@pytest.fixture
+def admin_user(db):
+    # pytest-django's admin_client uses force_login(), so the user needs no password.
+    return get_user_model().objects.create_superuser(username="admin", password=None)
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize("value", VALID_LINKS + ["", None])
 def test_model_accepts_and_preserves_supported_links(value):

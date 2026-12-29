@@ -57,22 +57,29 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
       - name: Install pinned Python dependencies
         run: python -m pip install -r requirements-dev.txt
-      - name: Provision the isolated PostgreSQL test role and database
+      - name: Provision the isolated PostgreSQL test database and worker roles
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           docker exec -i "$POSTGRES_CONTAINER" psql --username portfolio_ci --dbname postgres --set ON_ERROR_STOP=1 \
-            < docker/postgres/init-test.sql
-          docker exec "$POSTGRES_CONTAINER" psql --username portfolio_ci --dbname postgres \
-            --command 'SHOW server_version;'
+            --file=- \
+            --command "CREATE ROLE portfolio_test_gw0 LOGIN CREATEDB PASSWORD 'portfolio-test-only';" \
+            --command "CREATE ROLE portfolio_test_gw1 LOGIN CREATEDB PASSWORD 'portfolio-test-only';" \
+            --command 'SHOW server_version;' < docker/postgres/init-test.sql
       - name: Check Django configuration and migration drift
         run: |
           python manage.py check
           python manage.py makemigrations --check --dry-run
       - name: Run isolated tests with coverage
-        run: python -m pytest --cov --cov-report=term-missing -o verbosity_subtests=1
+        run: >-
+          python -m pytest -n 2 --max-worker-restart=0 -p scripts.ci.pytest_worker_roles
+          --cov --cov-report=term-missing -o verbosity_subtests=1
 
   static-build:
     runs-on: ubuntu-24.04

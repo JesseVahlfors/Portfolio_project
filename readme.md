@@ -238,6 +238,11 @@ task's acceptance criteria. The active ruleset requires all four checks before
 merge. See [AGENTS.md](AGENTS.md) for branch protection and the independent
 review rules.
 
+`django-postgres` runs pytest with two workers. Each worker uses a dedicated
+PostgreSQL login, test database, and temporary media directory. The job reports
+combined line and branch coverage. The local command above runs serially with
+the standard test role.
+
 The workflow regression suite rejects hardcoded Windows virtual environment
 paths in VS Code tasks. The documentation check scans prose in this README, the
 deployment checklist, and Markdown under `docs/`. Keep template syntax
