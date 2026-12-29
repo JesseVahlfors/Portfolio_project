@@ -103,9 +103,11 @@ jobs:
           test ! -e theme/static_src/node_modules
           test ! -e theme/static/css/dist
           test ! -e staticfiles
-      - name: Install pinned build dependencies
+      - name: Install pinned runtime and Node.js build dependencies
         run: |
-          python -m pip install -r requirements-dev.txt
+          python -m venv "$RUNNER_TEMP/portfolio-runtime"
+          "$RUNNER_TEMP/portfolio-runtime/bin/python" -m pip install -r requirements.txt
+          echo "$RUNNER_TEMP/portfolio-runtime/bin" >> "$GITHUB_PATH"
           npm ci --include=dev --prefix theme/static_src
       - name: Build Tailwind and collect static files
         run: |
@@ -113,6 +115,43 @@ jobs:
           python manage.py collectstatic --noinput --settings=portfolio_project.settings.static_build
       - name: Verify outputs, production settings, and storage parity
         run: python -m scripts.ci.verify_static_build
+      - name: Verify and audit the installed runtime and development dependencies
+        run: |
+          python --version
+          python -m venv "$RUNNER_TEMP/portfolio-dev" "$RUNNER_TEMP/portfolio-audit"
+          "$RUNNER_TEMP/portfolio-dev/bin/python" -m pip install -r requirements-dev.txt
+          "$RUNNER_TEMP/portfolio-audit/bin/python" -m pip install pip-audit==2.10.1
+          auditor="$RUNNER_TEMP/portfolio-audit/bin/pip-audit"
+          "$auditor" --version
+
+          for environment in runtime dev; do
+            echo "::group::$environment dependencies"
+            interpreter="$RUNNER_TEMP/portfolio-$environment/bin/python"
+            "$interpreter" -m pip check
+            installed="$RUNNER_TEMP/portfolio-$environment.txt"
+            "$interpreter" -m pip freeze > "$installed"
+            cat "$installed"
+
+            if [ "$environment" = runtime ]; then
+              if grep -Ei '^(pytest([_-][^=]+)?|iniconfig|pluggy|djangorestframework[-_]simplejwt|pyjwt|bleach)==' "$installed"; then
+                echo 'Unexpected test, JWT, or Bleach package in the runtime install.' >&2
+                exit 1
+              fi
+              echo 'Runtime install excludes pytest tooling, SimpleJWT, PyJWT, and Bleach.'
+            fi
+
+            report="$RUNNER_TEMP/portfolio-$environment-audit.json"
+            status=0
+            "$auditor" --strict --vulnerability-service pypi --no-deps --disable-pip \
+              --format json --aliases on --desc off --output "$report" -r "$installed" || status=$?
+            # Report every advisory. A failed or incomplete scan still fails the job.
+            jq -e --argjson status "$status" --argjson installed "$(wc -l < "$installed")" '
+              (.dependencies | length == $installed) and all(.dependencies[]; has("vulns")) and
+              ($status == (if any(.dependencies[]; .vulns != []) then 1 else 0 end))
+            ' "$report" > /dev/null
+            jq '{audited: (.dependencies | length), findings: [.dependencies[] | select(.vulns != [])]}' "$report"
+            echo '::endgroup::'
+          done
 
   lint-and-docs:
     runs-on: ubuntu-24.04
