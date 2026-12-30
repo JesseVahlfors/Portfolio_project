@@ -3,6 +3,17 @@
 These rules apply to everyone working in this repository, regardless of tool.
 Use the GitHub issue for the task's scope, acceptance criteria, and dependencies.
 
+## Default implementation workflow
+
+- Use the agentic workflow for Portfolio implementation tasks by default. The
+  Planner confirms the issue scope and relays Jesse's authorization. The
+  Implementation Coordinator dispatches an implementation worker in an
+  isolated worktree. The Review Coordinator arranges independent review after
+  required checks pass.
+- Jesse may explicitly choose Guided Mode or Assisted Mode for an individual
+  task. Apply the authorized scope, execution settings, and verification
+  requirements for that task.
+
 ## Tasks and branches
 
 - GitHub Issues are the sole tracker for individual task status. Start each
