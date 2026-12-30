@@ -22,3 +22,4 @@ CORS_ALLOWED_ORIGINS = env.list(
         "http://127.0.0.1:8000",
     ],
 )
+SORTING_CORS_ALLOWED_ORIGINS = env.list("SORTING_CORS_ALLOWED_ORIGINS", default=[])
