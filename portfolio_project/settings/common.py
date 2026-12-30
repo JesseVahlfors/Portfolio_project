@@ -22,11 +22,12 @@ INSTALLED_APPS = [
     "storages",
     "json_parser",
     "compression_demo",
+    "sorting_api",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    "corsheaders.middleware.CorsMiddleware",
+    "sorting_api.middleware.SortingCorsMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -93,3 +94,5 @@ INTERNAL_IPS = [
 TAILWIND_APP_NAME = "theme"
 
 RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify"
+
+SORTING_CORS_ALLOWED_ORIGINS = []

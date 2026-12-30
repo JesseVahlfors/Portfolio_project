@@ -19,6 +19,8 @@ from django.contrib import admin
 from django.urls import path, include
 
 from home.admin_permissions import permitted_shortcut
+from sorting_api import SORT_URL_PATH
+from sorting_api.views import sort
 
 urlpatterns = [
     path('', include("home.urls")),
@@ -30,6 +32,7 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('JSON_parser/', include("json_parser.urls")),
     path('compression_demo/', include("compression_demo.urls")),
+    path(SORT_URL_PATH, sort, name='sorting-sort'),
 ]
 
 if settings.DEBUG:
