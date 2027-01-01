@@ -49,9 +49,10 @@ Use the GitHub issue for the task's scope, acceptance criteria, and dependencies
   `lint-and-docs` checks. It enforces linear history and blocks force pushes and
   deletion. The repository's independent review requirement applies even
   though GitHub requires zero approving reviews in the ruleset.
-- In **How it was tested**, record commands, environment and isolation, actual
-  results, hosted check links, and omitted checks with reasons. The independent
-  reviewer checks the evidence and Jesse verifies it before merging.
+- In **How it was tested**, record local and task-specific verification,
+  including commands, environment and isolation, actual results, and omitted
+  checks with reasons. The independent reviewer and Jesse verify that evidence
+  and check hosted CI directly in the PR's Checks tab for the current head.
 - Stage explicit file paths and inspect the staged diff. Leave generated
   Tailwind CSS and `staticfiles/` out of commits.
 
