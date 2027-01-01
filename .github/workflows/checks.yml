@@ -3,32 +3,13 @@ name: checks
 on:
   pull_request:
     branches: [master]
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, synchronize, reopened]
   push:
     branches: [master]
 
 permissions: {}
 
 jobs:
-  pr-format:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: read
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version-file: .python-version
-      - name: Validate task title and closing target
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python -m scripts.ci.pr_format
-
   django-postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

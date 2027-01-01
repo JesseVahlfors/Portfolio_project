@@ -21,7 +21,8 @@ and body. See AGENTS.md and docs/reviewer-rules.md. -->
 
 ## How it was tested
 
-<!-- List checks run, environment and isolation, actual results, and CI links when available. -->
+<!-- Record local and task-specific checks, including commands, environment,
+isolation, and actual results. Reviewers verify hosted CI in the PR's Checks tab. -->
 <!-- List skipped or unavailable checks and explain why. -->
 
 ## Spec gaps and assumptions

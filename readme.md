@@ -229,8 +229,10 @@ Coverage reports first-party lines and branches and is informational.
 ### GitHub Actions
 
 [`checks.yml`](.github/workflows/checks.yml) runs `django-postgres`,
-`static-build`, and `lint-and-docs` on PRs into `master` and pushes to
-`master`. The `pr-format` job runs only on PRs into `master`. It validates
+`static-build`, and `lint-and-docs` when PRs into `master` open, reopen, or
+synchronize and when commits are pushed to `master`.
+[`pr-format.yml`](.github/workflows/pr-format.yml) runs `pr-format` on the same
+PR events and also when PR metadata is edited. It validates
 the first standalone closing reference against an open issue with the matching
 task ID. Any additional closing reference must target a distinct open review
 finding in this repository that is explicitly incorporated into the primary
@@ -243,8 +245,9 @@ PostgreSQL login, test database, and temporary media directory. The job reports
 combined line and branch coverage. The local command above runs serially with
 the standard test role.
 
-The workflow regression suite rejects hardcoded Windows virtual environment
-paths in VS Code tasks. The documentation check scans prose in this README, the
+The workflow regression suite checks that PR edits trigger only `pr-format`
+and rejects hardcoded Windows virtual environment paths in VS Code tasks.
+The documentation check scans prose in this README, the
 deployment checklist, and Markdown under `docs/`. Keep template syntax
 and placeholder examples in Markdown code spans or blocks.
 

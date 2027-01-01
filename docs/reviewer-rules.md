@@ -58,8 +58,9 @@ approve, make edits, or create issues.
    Verify that any Render impact is disclosed and private material stays private.
 3. Check that new or changed code paths have tests and that the evidence
    exercises the relevant behavior or workflow.
-4. Check the four required hosted CI results on the current PR head and the
-   applicable task-specific evidence required by AGENTS.md.
+4. Verify the four required hosted CI results for the current head directly
+   in the PR's Checks tab. Check the local and task-specific evidence in
+   **How it was tested** as required by AGENTS.md.
 
 ## Writing findings
 
